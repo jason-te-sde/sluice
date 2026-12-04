@@ -149,6 +149,8 @@ class PgExternal:
                     (ref, version + 1, canonical_json(fields).decode()),
                 )
             else:
+                # The new ref is count+1: two concurrent creations could collide on it. One
+                # worker per target at a time (the demo and the drill) makes that safe.
                 count = conn.execute("SELECT count(*) FROM sluice_mock_objects").fetchone()
                 assert count is not None
                 ref = f"obj{count[0] + 1}"

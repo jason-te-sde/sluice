@@ -1,4 +1,6 @@
-"""A worker process for crash-recovery demos: three writes, auto-approved, killable anywhere.
+"""A worker process for crash-recovery demos, killable anywhere.
+
+The task makes three writes, two field sets and a creation, and approves its own plan.
 
 Run as ``python -m sluice.testkit.crashdemo --dsn DSN --task T --seed S [--fault-rate R]``.
 It exits once the task is DONE. Run it again after a kill and it resumes the same task.
@@ -41,13 +43,13 @@ def demo_config() -> KernelConfig:
 
 
 def _replies(task_id: str) -> list[ModelReply]:
-    calls = tuple(
-        ToolCall(
-            f"c{i}", "set_field", {"ref": f"{task_id}/{name}", "field": "status", "value": "1"}
-        )
-        for i, name in enumerate("abc", start=1)
+    calls = (
+        ToolCall("c1", "set_field", {"ref": f"{task_id}/a", "field": "status", "value": "1"}),
+        ToolCall("c2", "set_field", {"ref": f"{task_id}/b", "field": "status", "value": "1"}),
+        # A creation has no compare-and-set, so a wrong second execute shows as a second commit.
+        ToolCall("c3", "create_object", {"parent": f"{task_id}/root", "title": "created"}),
     )
-    return [ModelReply("", calls, 10, 5), ModelReply("all three fields set", (), 10, 5)]
+    return [ModelReply("", calls, 10, 5), ModelReply("all three writes done", (), 10, 5)]
 
 
 def _pace(point: str, worker: Worker) -> None:
@@ -108,7 +110,7 @@ def run_demo(
                 f"{task_id}:submitted",
                 clock.now_ms(),
                 task_id,
-                "set three fields",
+                "apply three writes",
                 "demo",
                 registry.specs(),
             )
