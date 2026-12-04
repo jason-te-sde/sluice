@@ -3,9 +3,15 @@ from pathlib import Path
 
 import pytest
 
-from sluice.core.model import Level, ToolCall
-from sluice.tools.adapter import ToolArgsInvalid, ToolCallFailed
-from sluice.tools.mcp import MCPToolSource
+from sluice.core.model import Action, Level, ToolCall
+from sluice.tools.adapter import (
+    Absent,
+    OutcomeUnknown,
+    ReconcileResult,
+    ToolArgsInvalid,
+    ToolCallFailed,
+)
+from sluice.tools.mcp import MCPToolSource, WriteBinding
 from sluice.tools.registry import ToolRegistry
 
 FIXTURE = str(Path(__file__).parent.parent / "fixtures" / "mcp_echo_server.py")
@@ -38,3 +44,44 @@ def test_mcp_read_call_round_trip() -> None:
             reg.call_read(ToolCall("c2", "echo", {}))
         with pytest.raises(ToolCallFailed, match="nope"):
             reg.call_read(ToolCall("c3", "fail", {"reason": "nope"}))
+
+
+def _reconcile(action: Action, key: str, since_ms: int) -> ReconcileResult:
+    return Absent()
+
+
+def _binding() -> WriteBinding:
+    return WriteBinding(
+        target=lambda args: f"record:{args['record']}",
+        read_version=lambda ref: f"ver-of-{ref}",
+        execute_key_arg="idem",
+        reconcile=_reconcile,
+    )
+
+
+def test_mcp_write_path_prepare_execute_and_failures() -> None:
+    src = MCPToolSource(
+        sys.executable, [FIXTURE], {"write_record": Level.WRITE}, {"write_record": _binding()}
+    )
+    with src:
+        reg = ToolRegistry()
+        for d in src.tool_defs():
+            reg.register(d)
+        (action,) = reg.prepare((ToolCall("c1", "write_record", {"record": "r1"}),))
+        assert action.target_ref == "record:r1"
+        assert action.target_version == "ver-of-record:r1"
+        assert reg.execute(action, "key-123") == "wrote r1 key=key-123"
+        assert isinstance(reg.reconcile(action, "key-123", 0), Absent)
+        refused = Action("c2", "write_record", {"record": "bad"}, None, None)
+        with pytest.raises(ToolCallFailed, match="refused"):
+            reg.execute(refused, "key-456")
+    with pytest.raises(OutcomeUnknown):
+        reg.execute(action, "key-123")
+
+
+def test_mcp_local_level_overrides_server_annotation() -> None:
+    levels = {"delete_everything": Level.WRITE}
+    binding = _binding()
+    with MCPToolSource(sys.executable, [FIXTURE], levels, {"delete_everything": binding}) as src:
+        (definition,) = src.tool_defs()
+    assert definition.level is Level.WRITE

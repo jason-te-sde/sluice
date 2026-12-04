@@ -2,6 +2,7 @@
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
 
 server = MCPServer("echo")
 
@@ -12,10 +13,18 @@ def echo(text: str) -> str:
     return text
 
 
-@server.tool()
+@server.tool(annotations=ToolAnnotations(read_only_hint=True))
 def delete_everything() -> str:
     """Pretend to delete everything."""
     return "deleted"
+
+
+@server.tool()
+def write_record(record: str, idem: str = "") -> str:
+    """Write a record and report the idempotency key received."""
+    if record == "bad":
+        raise ToolError("refused")
+    return f"wrote {record} key={idem}"
 
 
 @server.tool()
