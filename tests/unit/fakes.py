@@ -11,7 +11,7 @@ from sluice.approvals.records import MemoryApprovals
 from sluice.core.config import KernelConfig
 from sluice.core.effects import Finish, Notify, RequestApproval
 from sluice.core.events import Submitted
-from sluice.core.model import JSON, Action
+from sluice.core.model import JSON, Action, ToolSpec
 from sluice.models.base import ModelAdapter, ModelError, ModelReply
 from sluice.models.scripted import ScriptedModel
 from sluice.store.memory import MemoryStore
@@ -72,6 +72,12 @@ def search(args: SearchArgs) -> str:
     return f"result for {args.query}"
 
 
+@tool(level="read")
+def boom(args: SearchArgs) -> str:
+    """Fail every time."""
+    raise RuntimeError("index offline")
+
+
 class SetFieldArgs(BaseModel):
     ref: str
     value: str
@@ -88,6 +94,7 @@ class FakeTarget:
         self.versions: dict[str, int] = {}
         self.results: dict[str, str] = {}
         self.fault: str | None = None
+        self.reconcile_since: list[int] = []
 
     def target(self, args: dict[str, JSON]) -> str | None:
         return f"field:{args['ref']}"
@@ -103,6 +110,8 @@ class FakeTarget:
         current = self.versions.get(ref, 0)
         if str(current) != action.target_version:
             raise TargetChanged(str(current))
+        if fault == "boom":
+            raise RuntimeError("target exploded")
         if fault == "refused":
             raise ActionRefused("denied")
         self.versions[ref] = current + 1
@@ -113,6 +122,7 @@ class FakeTarget:
         return self.results[key]
 
     def reconcile(self, action: Action, key: str, since_dispatch_ms: int) -> ReconcileResult:
+        self.reconcile_since.append(since_dispatch_ms)
         if key in self.results:
             return Committed(self.results[key])
         return Absent()
@@ -127,7 +137,7 @@ def reply(
 class World:
     """A store, approvals, a clock, a target and sinks wired together."""
 
-    def __init__(self, request: str = "go") -> None:
+    def __init__(self, request: str = "go", extra_specs: tuple[ToolSpec, ...] = ()) -> None:
         self.cfg = KernelConfig(binding_key=KEY)
         self.store = MemoryStore()
         self.approvals = MemoryApprovals()
@@ -137,8 +147,11 @@ class World:
         self.notify_sink = RecordingNotifySink()
         self.registry = ToolRegistry()
         self.registry.register(search)
+        self.registry.register(boom)
         self.registry.register(self.target)
-        self.store.create_task(Submitted("s1", 0, TASK, request, "m", self.registry.specs()))
+        self.store.create_task(
+            Submitted("s1", 0, TASK, request, "m", (*self.registry.specs(), *extra_specs))
+        )
 
     def worker(
         self,

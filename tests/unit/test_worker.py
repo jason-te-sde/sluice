@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 
 from sluice.approvals.decide import decide
@@ -9,12 +11,17 @@ from sluice.core.events import (
     ActionDispatched,
     ActionOutcomeUnknown,
     ActionRejected,
+    ActionStale,
+    ModelFailed,
+    ModelReplied,
+    PrepareFailed,
     ReconcileResolved,
     TimerFired,
     ToolReturned,
 )
-from sluice.core.model import Decision, Outcome, TaskStatus, ToolCall
+from sluice.core.model import Decision, Level, Outcome, TaskStatus, ToolCall, ToolSpec
 from sluice.core.step import fold
+from sluice.models.base import ModelError
 from sluice.models.scripted import ScriptedModel
 from sluice.worker.pump import Worker
 from tests.unit.fakes import TASK, World, reply
@@ -213,3 +220,118 @@ def test_lease_held_elsewhere_returns_folded_state() -> None:
     state = world.worker(model).run(TASK)
     assert state.version == 1
     assert model.requests == []
+
+
+def test_paused_after_dispatch_past_lease_does_not_execute() -> None:
+    world = World()
+    model = ScriptedModel([reply(calls=[WRITE]), reply("written")])
+    to_approval(world, model)
+    approve(world)
+
+    def pause(point: str, worker: Worker) -> None:
+        if point == "after_dispatch":
+            world.clock.now = 31_000
+
+    world.worker(model, worker_id="w2", hook=pause).run(TASK)
+    assert world.target.commits == []
+    assert isinstance(world.events()[-1], ActionDispatched)
+    state = world.worker(model, worker_id="w3").run(TASK)
+    kinds = [type(e) for e in world.events()]
+    assert kinds.index(ActionDispatched) < kinds.index(ActionOutcomeUnknown)
+    assert kinds.index(ActionOutcomeUnknown) < kinds.index(ReconcileResolved)
+    assert state.status is TaskStatus.DONE
+    assert len(world.target.commits) == 1
+
+
+def test_transient_model_error_is_retried_once_then_succeeds() -> None:
+    world = World()
+    model = ScriptedModel([ModelError("busy", transient=True), reply("fine")])
+    state = world.worker(model).run(TASK)
+    assert state.status is TaskStatus.DONE
+    assert len(model.requests) == 2
+    assert [e for e in world.events() if isinstance(e, ModelReplied)]
+
+
+def test_transient_errors_beyond_the_retry_budget_fail_the_model_call() -> None:
+    world = World()
+    model = ScriptedModel([ModelError("busy", transient=True)] * 4 + [reply("unused")])
+    world.worker(model).run(TASK)
+    assert len(model.requests) == 4
+    (failed,) = [e for e in world.events() if isinstance(e, ModelFailed)]
+    assert failed.reason.startswith("model error: ")
+
+
+def test_non_transient_model_error_fails_without_retry() -> None:
+    world = World()
+    model = ScriptedModel([ModelError("refused", transient=False), reply("unused")])
+    world.worker(model).run(TASK)
+    assert len(model.requests) == 1
+    assert [e for e in world.events() if isinstance(e, ModelFailed)]
+
+
+def test_unregistered_read_tool_becomes_unknown_tool_result() -> None:
+    ghost = ToolSpec("ghost", Level.READ, "Ghost.", {})
+    world = World(extra_specs=(ghost,))
+    model = ScriptedModel([reply(calls=[ToolCall("c1", "ghost", {})]), reply("ok")])
+    world.worker(model).run(TASK)
+    (returned,) = [e for e in world.events() if isinstance(e, ToolReturned)]
+    assert not returned.ok
+    assert returned.content.startswith("unknown tool: ")
+
+
+def test_failing_read_tool_becomes_tool_failed_result() -> None:
+    world = World()
+    model = ScriptedModel([reply(calls=[ToolCall("c1", "boom", {"query": "x"})]), reply("ok")])
+    world.worker(model).run(TASK)
+    (returned,) = [e for e in world.events() if isinstance(e, ToolReturned)]
+    assert not returned.ok
+    assert returned.content.startswith("tool failed: ")
+
+
+def execute_with(world: World, setup: Callable[[], None]) -> None:
+    model = ScriptedModel([reply(calls=[WRITE]), reply("end")])
+    worker = to_approval(world, model)
+    approve(world)
+    setup()
+    worker.run(TASK)
+
+
+def test_changed_target_becomes_action_stale() -> None:
+    world = World()
+    execute_with(world, lambda: world.target.versions.update({"field:a": 5}))
+    (stale,) = [e for e in world.events() if isinstance(e, ActionStale)]
+    assert stale.current_version == "5"
+    assert world.target.commits == []
+
+
+def test_refused_write_becomes_action_rejected_with_its_reason() -> None:
+    world = World()
+    execute_with(world, lambda: setattr(world.target, "fault", "refused"))
+    (rejected,) = [e for e in world.events() if isinstance(e, ActionRejected)]
+    assert rejected.reason == "denied"
+    assert world.target.commits == []
+
+
+def test_unexpected_execute_error_becomes_outcome_unknown() -> None:
+    world = World()
+    execute_with(world, lambda: setattr(world.target, "fault", "boom"))
+    (unknown,) = [e for e in world.events() if isinstance(e, ActionOutcomeUnknown)]
+    assert unknown.reason == "unexpected error: RuntimeError"
+    assert "exploded" not in unknown.reason
+
+
+def test_prepare_error_becomes_prepare_failed() -> None:
+    world = World()
+    bad = ToolCall("c2", "set_field", {})
+    model = ScriptedModel([reply(calls=[bad]), reply("end")])
+    world.worker(model).run(TASK)
+    assert [e for e in world.events() if isinstance(e, PrepareFailed)]
+    assert world.approval_sink.requests == []
+
+
+def test_reconcile_receives_time_since_dispatch() -> None:
+    world = World()
+    worker = park_unknown(world)
+    world.clock.now = 20_000
+    worker.run(TASK)
+    assert world.target.reconcile_since == [0, 20_000]
