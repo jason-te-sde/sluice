@@ -363,11 +363,14 @@ class _Run:
         state = self.state
         if state.status is not TaskStatus.AWAITING_APPROVAL or state.plan_hash is None:
             return False
-        if not any(
-            isinstance(e, RequestApproval) and eid in self.inbox.delivered
+        asked = [
+            eid
             for eid, e in state.outstanding.items()
-        ):
+            if isinstance(e, RequestApproval) and eid in self.inbox.delivered
+        ]
+        if not asked:
             return False
+        request_id = asked[0]
         cfg = self.cfg
         roll = self.rng.random()
         decision, approved, decided_at = Decision.APPROVE, state.plan, self.clock.now_ms()
@@ -398,6 +401,7 @@ class _Run:
         self.approver_log.append(
             ApproverDecision(
                 event.approval_id,
+                request_id,
                 state.plan_hash,
                 approved,
                 decision,

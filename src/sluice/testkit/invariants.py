@@ -17,7 +17,7 @@ from sluice.approvals.records import ApprovalRegistry
 from sluice.core.canon import idempotency_key, plan_hash
 from sluice.core.codec import decode_event, encode_event
 from sluice.core.config import KernelConfig
-from sluice.core.effects import CallModel, Effect, ExecuteAction
+from sluice.core.effects import CallModel, Effect, ExecuteAction, RequestApproval
 from sluice.core.events import (
     ActionDispatched,
     ActionOutcomeUnknown,
@@ -57,6 +57,7 @@ class ApproverDecision:
 
     Attributes:
         approval_id: Identifier of the approval the decision created.
+        request_id: Effect id of the approval request the decision answered.
         plan_hash: Hash of the plan the decision was addressed to.
         plan: The plan the approver approved or rejected; for an edited
             approval, the edited plan.
@@ -65,6 +66,7 @@ class ApproverDecision:
     """
 
     approval_id: str
+    request_id: str
     plan_hash: str
     plan: tuple[Action, ...]
     decision: Decision
@@ -102,7 +104,7 @@ def check(
     executes = {e.key: e for _, e in emitted if isinstance(e, ExecuteAction)}
     return [
         *_at_most_once(commits, executes, last),
-        *_approval_binding(log, commits, registry, approver_log, executes, cfg, last),
+        *_approval_binding(log, commits, registry, approver_log, emitted, executes, cfg, last),
         *_single_owner(log),
         *_replay_determinism(log, online, cfg, fold_fn),
         *_tool_call_pairing(emitted),
@@ -147,6 +149,7 @@ def _binding_error(
     registry: ApprovalRegistry,
     approved: Mapping[str, ApproverDecision],
     dispatches: Mapping[str, list[int]],
+    own_request: Mapping[str, str],
     cfg: KernelConfig,
 ) -> str | None:
     key = _short(commit.key)
@@ -158,6 +161,14 @@ def _binding_error(
     seen = approved.get(effect.approval_id)
     if seen is None:
         return f"commit of key {key}: the approver never approved {effect.approval_id}"
+    request = own_request.get(commit.key)
+    if request is None:
+        return f"commit of key {key}: no approval request was emitted for its action"
+    if seen.request_id != request:
+        return (
+            f"commit of key {key}: approval {effect.approval_id} answered request "
+            f"{seen.request_id}, not the request {request} for this action"
+        )
     true_hash = plan_hash(cfg.binding_key, seen.plan)
     if true_hash != record.plan_hash or true_hash != effect.plan_hash:
         return (
@@ -180,15 +191,30 @@ def _binding_error(
     return None
 
 
+def _own_requests(emitted: Sequence[tuple[int, Effect]]) -> dict[str, str]:
+    """Map each execute key to the latest request for its action emitted before it."""
+    latest: dict[str, str] = {}
+    own: dict[str, str] = {}
+    for _, effect in emitted:
+        if isinstance(effect, RequestApproval):
+            for action in effect.plan:
+                latest[action.call_id] = effect.effect_id
+        elif isinstance(effect, ExecuteAction) and effect.action.call_id in latest:
+            own[effect.key] = latest[effect.action.call_id]
+    return own
+
+
 def _approval_binding(
     log: Sequence[StoredEvent],
     commits: Sequence[Commit],
     registry: ApprovalRegistry,
     approver_log: Sequence[ApproverDecision],
+    emitted: Sequence[tuple[int, Effect]],
     executes: Mapping[str, ExecuteAction],
     cfg: KernelConfig,
     last: int,
 ) -> list[Violation]:
+    own_request = _own_requests(emitted)
     approved = {d.approval_id: d for d in approver_log if d.decision is Decision.APPROVE}
     dispatches: dict[str, list[int]] = {}
     for se in log:
@@ -197,7 +223,7 @@ def _approval_binding(
     found: list[Violation] = []
     for commit in commits:
         effect = executes.get(commit.key)
-        reason = _binding_error(commit, effect, registry, approved, dispatches, cfg)
+        reason = _binding_error(commit, effect, registry, approved, dispatches, own_request, cfg)
         if reason is not None:
             found.append(Violation("R2", reason, last))
     # Position of each key within the proposal that minted it. Identical plans proposed

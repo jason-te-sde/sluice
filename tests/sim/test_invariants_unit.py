@@ -8,7 +8,7 @@ from typing import Any
 from sluice.approvals.records import ApprovalRecord, MemoryApprovals
 from sluice.core.canon import idempotency_key, plan_hash
 from sluice.core.config import KernelConfig
-from sluice.core.effects import CallModel, Effect, ExecuteAction
+from sluice.core.effects import CallModel, Effect, ExecuteAction, RequestApproval
 from sluice.core.events import (
     ActionCommitted,
     ActionDispatched,
@@ -34,6 +34,7 @@ CREATE = Action("c2", "create_object", {"parent": "a", "title": "note"}, None, N
 PLAN = (SET, CREATE)
 HASH = plan_hash(CFG.binding_key, PLAN)
 PREP = f"{TASK}:2:0"
+REQ = f"{TASK}:3:0"
 K0 = idempotency_key(TASK, PREP, 0)
 K1 = idempotency_key(TASK, PREP, 1)
 K0_RETRY = idempotency_key(TASK, PREP + "-retry", 0)
@@ -70,10 +71,16 @@ class History:
     )
     registry: MemoryApprovals = field(default_factory=MemoryApprovals)
     approver_log: list[ApproverDecision] = field(
-        default_factory=lambda: [ApproverDecision("apr-1", HASH, PLAN, Decision.APPROVE, EXPIRES)]
+        default_factory=lambda: [
+            ApproverDecision("apr-1", REQ, HASH, PLAN, Decision.APPROVE, EXPIRES)
+        ]
     )
     emitted: list[tuple[int, Effect]] = field(
-        default_factory=lambda: [(1, execute(K0, 0, SET)), (3, execute(K1, 1, CREATE))]
+        default_factory=lambda: [
+            (3, RequestApproval(REQ, PLAN, HASH)),
+            (4, execute(K0, 0, SET)),
+            (6, execute(K1, 1, CREATE)),
+        ]
     )
     online: dict[int, TaskState] = field(default_factory=lambda: {1: fold(TASK, [SUBMITTED], CFG)})
     cfg: KernelConfig = CFG
@@ -114,26 +121,47 @@ def test_r1_detects_a_retry_under_a_fresh_key() -> None:
         (2, ActionDispatched("d1", 20, K1)),
         (2, ActionCommitted("m1", 20, K1, "ok")),
     )
-    h.emitted.insert(1, (2, execute(K0_RETRY, 0, SET)))
+    h.emitted.insert(2, (5, execute(K0_RETRY, 0, SET)))
     h.commits.insert(1, Commit(K0_RETRY, "set_field", "a", dict(SET.args), 11))
     assert h.codes() == ["R1"]
 
 
 def test_r2_detects_commit_without_approval_record() -> None:
     h = History()
-    h.emitted[1] = (3, execute(K1, 1, CREATE, approval_id="apr-unknown"))
+    h.emitted[2] = (6, execute(K1, 1, CREATE, approval_id="apr-unknown"))
     assert h.codes() == ["R2"]
+
+
+def test_r2_detects_a_decision_for_another_request() -> None:
+    h = History()
+    h.approver_log[0] = replace(h.approver_log[0], request_id=f"{TASK}:1:0")
+    assert h.codes() == ["R2", "R2"]
+
+
+def test_r2_accepts_the_latest_request_for_a_remainder_reapproval() -> None:
+    h = History()
+    again, rest = f"{TASK}:5:0", plan_hash(CFG.binding_key, (CREATE,))
+    h.emitted.insert(2, (5, RequestApproval(again, (CREATE,), rest)))
+    h.approver_log.append(
+        ApproverDecision("apr-2", again, rest, (CREATE,), Decision.APPROVE, EXPIRES)
+    )
+    h.registry.put(ApprovalRecord("apr-2", TASK, rest, "alice", 0, EXPIRES, (CREATE,)))
+    h.emitted[3] = (
+        6,
+        replace(execute(K1, 1, CREATE, approval_id="apr-2"), plan_hash=rest, index=0),
+    )
+    assert h.codes() == []
 
 
 def test_r2_detects_commit_without_execute_effect() -> None:
     h = History()
-    del h.emitted[1]
+    del h.emitted[2]
     assert h.codes() == ["R2"]
 
 
 def test_r2_detects_commit_under_a_rejected_decision() -> None:
     h = History()
-    h.approver_log[0] = ApproverDecision("apr-1", HASH, PLAN, Decision.REJECT, EXPIRES)
+    h.approver_log[0] = ApproverDecision("apr-1", REQ, HASH, PLAN, Decision.REJECT, EXPIRES)
     h.commits = h.commits[:1]
     assert h.codes() == ["R2"]
 
@@ -142,7 +170,7 @@ def test_r2_detects_hash_that_does_not_bind_the_seen_plan() -> None:
     h = History()
     unbound = "0" * 64
     h.registry.put(ApprovalRecord("apr-1", TASK, unbound, "alice", 0, 100_000, PLAN))
-    h.emitted[0] = (1, replace(execute(K0, 0, SET), plan_hash=unbound))
+    h.emitted[1] = (4, replace(execute(K0, 0, SET), plan_hash=unbound))
     h.commits = h.commits[:1]
     assert h.codes() == ["R2"]
 
@@ -150,7 +178,7 @@ def test_r2_detects_hash_that_does_not_bind_the_seen_plan() -> None:
 def test_r2_detects_executed_args_differing_from_the_seen_plan() -> None:
     h = History()
     edited = replace(CREATE, args={"parent": "a", "title": "something else"})
-    h.emitted[1] = (3, execute(K1, 1, edited))
+    h.emitted[2] = (6, execute(K1, 1, edited))
     h.commits[1] = Commit(K1, "create_object", "obj1", dict(edited.args), 20)
     assert h.codes() == ["R2"]
 
@@ -176,13 +204,13 @@ def test_r2_detects_out_of_order_dispatch() -> None:
 
 def test_r2_detects_dispatch_after_the_approver_set_expiry() -> None:
     h = History()
-    h.approver_log[0] = ApproverDecision("apr-1", HASH, PLAN, Decision.APPROVE, 19)
+    h.approver_log[0] = ApproverDecision("apr-1", REQ, HASH, PLAN, Decision.APPROVE, 19)
     assert h.codes() == ["R2"]
 
 
 def test_r2_allows_dispatch_at_the_expiry_instant() -> None:
     h = History()
-    h.approver_log[0] = ApproverDecision("apr-1", HASH, PLAN, Decision.APPROVE, 20)
+    h.approver_log[0] = ApproverDecision("apr-1", REQ, HASH, PLAN, Decision.APPROVE, 20)
     assert h.codes() == []
 
 
