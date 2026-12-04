@@ -10,6 +10,7 @@ from sluice.core.effects import PrepareActions
 from sluice.core.events import (
     ActionCommitted,
     ActionDispatched,
+    ActionOutcomeUnknown,
     ActionRejected,
     ActionsPrepared,
     ActionStale,
@@ -20,10 +21,12 @@ from sluice.core.events import (
     ModelFailed,
     ModelReplied,
     PrepareFailed,
+    ReconcileResolved,
     Submitted,
+    TimerFired,
     ToolReturned,
 )
-from sluice.core.model import JSON, Action, Decision, Level, ToolCall, ToolSpec
+from sluice.core.model import JSON, Action, Decision, Level, Outcome, ToolCall, ToolSpec
 from sluice.core.state import TaskState
 from sluice.core.step import step
 
@@ -170,6 +173,21 @@ def rejected(key: str, reason: str, *, at: int = 0) -> ActionRejected:
 def stale(key: str, current_version: str | None, *, at: int = 0) -> ActionStale:
     """Build an ActionStale event."""
     return ActionStale(f"ev{_next()}", at, key, current_version)
+
+
+def unknown(key: str, reason: str = "timeout", *, at: int = 0) -> ActionOutcomeUnknown:
+    """Build an ActionOutcomeUnknown event."""
+    return ActionOutcomeUnknown(f"ev{_next()}", at, key, reason)
+
+
+def resolved(key: str, outcome: Outcome, result: str = "", *, at: int = 0) -> ReconcileResolved:
+    """Build a ReconcileResolved event."""
+    return ReconcileResolved(f"ev{_next()}", at, key, outcome, result)
+
+
+def timer_fired(timer_id: str, *, at: int = 0) -> TimerFired:
+    """Build a TimerFired event."""
+    return TimerFired(f"ev{_next()}", at, timer_id)
 
 
 def cancelled(reason: str = "stop", *, at: int = 0) -> Cancelled:

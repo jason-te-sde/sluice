@@ -22,6 +22,7 @@ from sluice.core.effects import (
 from sluice.core.events import (
     ActionCommitted,
     ActionDispatched,
+    ActionOutcomeUnknown,
     ActionRejected,
     ActionsPrepared,
     ActionStale,
@@ -32,7 +33,9 @@ from sluice.core.events import (
     ModelFailed,
     ModelReplied,
     PrepareFailed,
+    ReconcileResolved,
     Submitted,
+    TimerFired,
     ToolReturned,
 )
 from sluice.core.model import (
@@ -42,6 +45,7 @@ from sluice.core.model import (
     Decision,
     Level,
     Message,
+    Outcome,
     TaskStatus,
     ToolCall,
 )
@@ -120,6 +124,12 @@ def _dispatch(state: TaskState, event: Event, cfg: KernelConfig) -> Result:
             return _on_action_rejected(state, event)
         case ActionStale():
             return _on_action_stale(state, event, cfg)
+        case ActionOutcomeUnknown():
+            return _on_outcome_unknown(state, event)
+        case ReconcileResolved():
+            return _on_reconcile_resolved(state, event, cfg)
+        case TimerFired():
+            return _on_timer_fired(state, event)
         case Cancelled():
             return _on_cancelled(state, event)
         case EffectDone():
@@ -333,6 +343,7 @@ def _on_cancelled(state: TaskState, event: Cancelled) -> Result:
         return state, ()
     state = replace(state, cancelled=True, cancel_reason=event.reason)
     summary = f"cancelled: {event.reason}"
+    state = _drop_effects(state, lambda e: isinstance(e, CallModel | CallTool | PrepareActions))
     if state.status is TaskStatus.AWAITING_APPROVAL:
         state = _drop_effects(state, lambda e: isinstance(e, RequestApproval))
         state = _void_pending(state, "cancelled before execution")
@@ -348,8 +359,91 @@ def _on_cancelled(state: TaskState, event: Cancelled) -> Result:
         if any(a in (ActionState.DISPATCHED, ActionState.UNKNOWN) for a in state.action_states):
             return state, ()
         return _finish(state, TaskStatus.CANCELLED, summary)
-    state = _drop_effects(state, lambda e: isinstance(e, CallModel | CallTool | PrepareActions))
     return _finish(state, TaskStatus.CANCELLED, summary)
+
+
+def _on_outcome_unknown(state: TaskState, event: ActionOutcomeUnknown) -> Result:
+    effect = _execute_for(state, event.key)
+    if effect is None:
+        return state, ()
+    if state.action_states[effect.index] not in (ActionState.DISPATCHED, ActionState.PENDING):
+        return state, ()
+    state = _drop_key(state, event.key)
+    state = _set_action(state, effect.index, ActionState.UNKNOWN)
+    state = replace(state, reconcile_attempts={**state.reconcile_attempts, event.key: 1})
+    started = state.dispatched_at.get(event.key, event.at)
+    return state, (_reconcile(effect.key, effect.index, effect.action, 1, started),)
+
+
+def _reconcile(key: str, index: int, action: Action, attempt: int, started: int) -> Reconcile:
+    return Reconcile(_UNASSIGNED, key, index, action, attempt, started)
+
+
+def _on_reconcile_resolved(state: TaskState, event: ReconcileResolved, cfg: KernelConfig) -> Result:
+    pending = next(
+        (e for e in state.outstanding.values() if isinstance(e, Reconcile) and e.key == event.key),
+        None,
+    )
+    if pending is None:
+        return state, ()
+    i = pending.index
+    if event.outcome is Outcome.COMMITTED:
+        return _on_action_committed(
+            state, ActionCommitted(event.event_id, event.at, event.key, event.result), cfg
+        )
+    if event.outcome is Outcome.ABSENT:
+        state = _drop_key(state, event.key)
+        if state.cancelled:
+            state = _set_action(state, i, ActionState.VOID)
+            state = _resolve_call(state, i, "cancelled; the action never took effect")
+        else:
+            state = _set_action(state, i, ActionState.PENDING)
+        return _advance(state, event.at, cfg)
+    attempt = pending.attempt
+    state = _drop_key(state, event.key)
+    if attempt >= cfg.reconcile_max_attempts:
+        state = replace(state, status=TaskStatus.NEEDS_ATTENTION)
+        text = (
+            f"outcome of action {i} ({state.plan[i].tool}) still unknown "
+            f"after {attempt} reconcile attempts"
+        )
+        return state, (Notify(_UNASSIGNED, "needs_attention", text),)
+    state = replace(state, reconcile_attempts={**state.reconcile_attempts, event.key: attempt + 1})
+    fire_at = event.at + cfg.reconcile_backoff_ms[attempt - 1]
+    return state, (SetTimer(_UNASSIGNED, f"reconcile:{event.key}:{attempt + 1}", fire_at),)
+
+
+def _on_timer_fired(state: TaskState, event: TimerFired) -> Result:
+    timer = next(
+        (
+            e
+            for e in state.outstanding.values()
+            if isinstance(e, SetTimer) and e.timer_id == event.timer_id
+        ),
+        None,
+    )
+    if timer is None:
+        return state, ()
+    _, key, attempt = timer.timer_id.rsplit(":", 2)
+    index = _index_of_plan_key(state, key)
+    if index is None:
+        return state, ()
+    state = _drop_effects(state, lambda e: e is timer)
+    started = state.dispatched_at.get(key, event.at)
+    return state, (_reconcile(key, index, state.plan[index], int(attempt), started),)
+
+
+def _index_of_plan_key(state: TaskState, key: str) -> int | None:
+    if state.plan_hash is None:
+        return None
+    return next(
+        (
+            i
+            for i in range(len(state.plan))
+            if idempotency_key(state.task_id, state.plan_hash, i) == key
+        ),
+        None,
+    )
 
 
 def _advance(state: TaskState, at: int, cfg: KernelConfig) -> Result:
