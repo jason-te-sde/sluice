@@ -120,6 +120,8 @@ class SimConfig:
         lease_ttl_ms: Worker lease lifetime.
         execute_timeout_ms: Timeout of one external write.
         max_steps: The kernel's model-call budget.
+        effects_per_round_max: Upper bound of the effects a worker runs in one round; each
+            round draws uniformly from ``1..effects_per_round_max``.
     """
 
     seed: int
@@ -141,6 +143,7 @@ class SimConfig:
     lease_ttl_ms: int = 15_000
     execute_timeout_ms: int = 1_000
     max_steps: int = 32
+    effects_per_round_max: int = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -442,8 +445,9 @@ class _Run:
     def _work(self) -> bool:
         before, delivered = len(self._log()), len(self.inbox.delivered)
         worker = self.current
+        budget = self.rng.randint(1, self.cfg.effects_per_round_max)
         try:
-            worker.run(TASK_ID, max_effects=1)
+            worker.run(TASK_ID, max_effects=budget)
         except SimulatedCrash:
             self._past_lease()
             self.current = self._worker()

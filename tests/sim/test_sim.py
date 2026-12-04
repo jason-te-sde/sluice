@@ -130,3 +130,12 @@ class HastyWorker(Worker):
 def test_a_worker_trusting_absent_inside_the_execute_window_is_caught_as_r1() -> None:
     result = first_violation(Components(worker_cls=HastyWorker))
     assert result.violations[0].code == "R1"
+
+
+def test_effects_per_round_max_changes_the_schedule_and_stays_clean() -> None:
+    assert SimConfig(seed=0).effects_per_round_max == 3
+    single = run_seed(SimConfig(seed=7, effects_per_round_max=1))
+    several = run_seed(SimConfig(seed=7))
+    assert not single.violations
+    assert not several.violations
+    assert single != several
