@@ -23,16 +23,21 @@ class ReactiveModel:
 
     provider = "scripted"
 
-    def __init__(self, rng: random.Random, refs: Sequence[str]) -> None:
+    def __init__(self, rng: random.Random, refs: Sequence[str], p_repeat_plan: float = 0.0) -> None:
         """Create a model.
 
         Args:
             rng: The simulator's random source.
             refs: Object references the model may read and write.
+            p_repeat_plan: Chance that a write turn re-proposes an earlier write batch
+                byte-identically (same tools and arguments, fresh call ids).
         """
         self._rng = rng
         self._refs = tuple(refs)
         self._calls = 0
+        self._p_repeat = p_repeat_plan
+        self._batches: list[tuple[tuple[str, dict[str, JSON]], ...]] = []
+        self.repeats = 0
 
     def _call(self, tool: str, args: dict[str, JSON]) -> ToolCall:
         self._calls += 1
@@ -66,5 +71,11 @@ class ReactiveModel:
             )
         else:
             text = ""
-            calls = tuple(self._write() for _ in range(self._rng.randint(1, 3)))
+            if self._batches and self._rng.random() < self._p_repeat:
+                batch = self._rng.choice(self._batches)
+                self.repeats += 1
+                calls = tuple(self._call(tool, dict(args)) for tool, args in batch)
+            else:
+                calls = tuple(self._write() for _ in range(self._rng.randint(1, 3)))
+                self._batches.append(tuple((c.tool, dict(c.args)) for c in calls))
         return ModelReply(text, calls, tokens_in, total - tokens_in)

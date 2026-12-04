@@ -15,6 +15,7 @@ from sluice.testkit.sim import Components, SimConfig, SimResult, run_seed
 from sluice.worker.pump import Worker
 
 FAULTS = {
+    "repeat_plan",
     "crash",
     "pause_takeover",
     "timeout_after_commit",

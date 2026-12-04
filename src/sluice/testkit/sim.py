@@ -53,6 +53,7 @@ ROUND_MS = (1, 50)
 IDLE_ROUNDS = 50
 TAKEOVER_EFFECTS = 5
 FAULTS = (
+    "repeat_plan",
     "crash",
     "pause_takeover",
     "timeout_after_commit",
@@ -114,6 +115,7 @@ class SimConfig:
         p_replay_approval: Chance per round that an earlier approval is delivered again.
         p_late_approval: Chance that an approval reaches the log after it expired.
         p_cancel: Chance per round that the task is cancelled.
+        p_repeat_plan: Chance that a write turn repeats an earlier write batch byte-identically.
         index_lag_ms: How long a created object stays invisible to search.
         lease_ttl_ms: Worker lease lifetime.
         execute_timeout_ms: Timeout of one external write.
@@ -134,6 +136,7 @@ class SimConfig:
     p_replay_approval: float = 0.08
     p_late_approval: float = 0.05
     p_cancel: float = 0.01
+    p_repeat_plan: float = 0.15
     index_lag_ms: int = 1_500
     lease_ttl_ms: int = 15_000
     execute_timeout_ms: int = 1_000
@@ -237,7 +240,7 @@ class _Run:
             self.tools.register(t)
         self.approvals = MemoryApprovals()
         self.inbox = _Inbox()
-        self.model = ReactiveModel(self.rng, REFS)
+        self.model = ReactiveModel(self.rng, REFS, cfg.p_repeat_plan)
         self.faults: Counter[str] = Counter(dict.fromkeys(FAULTS, 0))
         self.approver_log: list[ApproverDecision] = []
         self.emitted: list[tuple[int, Effect]] = []
@@ -479,6 +482,7 @@ class _Run:
         except _Halt:
             pass
         self.faults["index_lag"] = self.external.index_lag_hits
+        self.faults["repeat_plan"] = self.model.repeats
         return SimResult(
             seed=self.cfg.seed,
             violations=self.violations,

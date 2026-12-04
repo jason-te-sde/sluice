@@ -35,6 +35,7 @@ def test_soak_exercises_the_hard_paths() -> None:
         "cancel",
         "index_lag",
         "timeout_lands_late",
+        "repeat_plan",
     ):
         assert fired[fault] > 0, fault
     statuses = {r.final_status for r in results}
