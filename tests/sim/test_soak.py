@@ -34,10 +34,24 @@ def test_soak_exercises_the_hard_paths() -> None:
         "late_approval",
         "cancel",
         "index_lag",
+        "timeout_lands_late",
     ):
         assert fired[fault] > 0, fault
     statuses = {r.final_status for r in results}
     assert {TaskStatus.DONE, TaskStatus.NEEDS_ATTENTION, TaskStatus.CANCELLED} <= statuses
+
+
+@pytest.mark.soak
+def test_soak_small_step_budget() -> None:
+    results = [run_seed(SimConfig(seed=s, max_steps=4)) for s in range(50)]
+    bad = [(r.seed, r.violations[0]) for r in results if r.violations]
+    assert not bad, f"first failing seed {bad[0][0]}: {bad[0][1]}"
+    exhausted = [
+        r
+        for r in results
+        if r.final_status is TaskStatus.FAILED and r.summary.startswith("step budget exceeded")
+    ]
+    assert len(exhausted) >= 5
 
 
 def test_same_seed_same_result() -> None:

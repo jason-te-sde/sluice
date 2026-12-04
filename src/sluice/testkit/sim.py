@@ -8,14 +8,23 @@ Fault model (the at-most-once boundary assumptions of the design):
 
 - A worker pauses or dies only at its named hook points.
 - A pause always outlasts the paused worker's lease, so another worker takes over.
-- The target applies a write only while the worker's ``execute`` call runs.
+- A write that times out may still be in flight and land up to
+  ``execute_timeout_ms - 1`` after it was sent; this is what makes the worker's rule
+  "trust ABSENT only once ``dispatched_at + execute_timeout_ms`` has passed" observable.
+- The lease is never shorter than ``execute_timeout_ms + 1_000``, so the worker's
+  pre-dispatch lease-margin check never trips here; it is covered only by the unit
+  test ``test_short_lease_blocks_dispatch``.
+
+The simulator keeps its own shadow of the task state, built by stepping each appended
+event once, in order, as the store reports it. R4 compares that shadow (and every
+state a worker held) with a fresh replay of the stored log through the event codec.
 """
 
 from __future__ import annotations
 
 import random
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 
 from sluice.approvals.decide import ApprovalMismatch, decide
@@ -23,10 +32,10 @@ from sluice.approvals.records import MemoryApprovals
 from sluice.core.canon import plan_hash
 from sluice.core.config import KernelConfig
 from sluice.core.effects import Effect, Finish, Notify, RequestApproval, SetTimer
-from sluice.core.events import ApprovalDecided, Cancelled, Submitted
+from sluice.core.events import ApprovalDecided, Cancelled, Event, Submitted
 from sluice.core.model import TERMINAL, Action, Decision, TaskStatus
 from sluice.core.state import TaskState
-from sluice.core.step import fold
+from sluice.core.step import fold, step
 from sluice.store.base import StoredEvent
 from sluice.store.memory import MemoryStore
 from sluice.testkit.invariants import ApproverDecision, FoldFn, Violation, check
@@ -54,7 +63,22 @@ FAULTS = (
     "late_approval",
     "cancel",
     "index_lag",
+    "timeout_lands_late",
 )
+
+type StepFn = Callable[[TaskState, Event, KernelConfig], tuple[TaskState, tuple[Effect, ...]]]
+
+
+def fold_with(step_fn: StepFn) -> FoldFn:
+    """Return the fold that applies ``step_fn`` to each event in turn."""
+
+    def fold_fn(task_id: str, events: Iterable[Event], cfg: KernelConfig) -> TaskState:
+        state = TaskState.initial(task_id)
+        for event in events:
+            state, _ = step_fn(state, event, cfg)
+        return state
+
+    return fold_fn
 
 
 class SimulatedCrash(BaseException):
@@ -82,6 +106,8 @@ class SimConfig:
         p_timeout_before: Chance that a write times out before reaching the target.
         p_timeout_after: Chance that a write times out after the target applied it.
         p_refuse: Chance that the target refuses a write.
+        p_timeout_lands_late: Chance that a write times out while still in flight and
+            lands later, within the execute timeout.
         p_bump: Chance per round that someone else edits an object.
         p_reject: Chance that the approver rejects a plan.
         p_modify: Chance that the approver edits a plan before approving it.
@@ -91,6 +117,7 @@ class SimConfig:
         index_lag_ms: How long a created object stays invisible to search.
         lease_ttl_ms: Worker lease lifetime.
         execute_timeout_ms: Timeout of one external write.
+        max_steps: The kernel's model-call budget.
     """
 
     seed: int
@@ -100,6 +127,7 @@ class SimConfig:
     p_timeout_before: float = 0.05
     p_timeout_after: float = 0.06
     p_refuse: float = 0.02
+    p_timeout_lands_late: float = 0.05
     p_bump: float = 0.03
     p_reject: float = 0.15
     p_modify: float = 0.10
@@ -109,13 +137,20 @@ class SimConfig:
     index_lag_ms: int = 1_500
     lease_ttl_ms: int = 15_000
     execute_timeout_ms: int = 1_000
+    max_steps: int = 32
 
 
 @dataclass(frozen=True, slots=True)
 class Components:
-    """The components under test; deliberately flawed variants replace one of them."""
+    """The components under test; deliberately flawed variants replace one of them.
+
+    ``fold_fn`` (used by workers) and ``step_fn`` (used for the simulator's shadow
+    state) must describe the same kernel: a flawed kernel passes its step as
+    ``step_fn`` and ``fold_with(step)`` as ``fold_fn``.
+    """
 
     fold_fn: FoldFn = fold
+    step_fn: StepFn = step
     store_factory: Callable[[], MemoryStore] = MemoryStore
     worker_cls: type[Worker] = Worker
     plan_hasher: Callable[[bytes, Sequence[Action]], str] = plan_hash
@@ -134,6 +169,7 @@ class SimResult:
         commits: Every write the target applied.
         reconciles: Reconcile calls the target served.
         faults_fired: How often each fault was injected.
+        summary: The task's summary when the run stopped (set once it finished).
     """
 
     seed: int
@@ -143,6 +179,7 @@ class SimResult:
     commits: tuple[Commit, ...]
     reconciles: int
     faults_fired: Counter[str]
+    summary: str
 
 
 DEFAULT_COMPONENTS = Components()
@@ -188,11 +225,13 @@ class _Run:
         self.kernel = KernelConfig(
             binding_key=BINDING_KEY,
             execute_timeout_ms=cfg.execute_timeout_ms,
+            max_steps=cfg.max_steps,
             plan_hasher=components.plan_hasher,
         )
         self.store = components.store_factory()
         self.external = components.external_cls(self.clock, index_lag_ms=cfg.index_lag_ms)
         self.external.next_fault = self._next_fault
+        self.external.next_delay_ms = lambda: self.rng.randint(1, cfg.execute_timeout_ms - 1)
         self.tools = ToolRegistry()
         for t in self.external.tools():
             self.tools.register(t)
@@ -216,15 +255,11 @@ class _Run:
         return self.store.read(TASK_ID)
 
     def _on_append(self, task_id: str, stored: list[StoredEvent]) -> None:
-        log = self._log()
-        new = self.parts.fold_fn(task_id, [se.event for se in log], self.kernel)
-        self.emitted.extend(
-            (new.version, e)
-            for eid, e in new.outstanding.items()
-            if eid not in self.state.outstanding
-        )
-        self.state = new
-        self._check(log)
+        for se in stored:
+            self.state, effects = self.parts.step_fn(self.state, se.event, self.kernel)
+            self.emitted.extend((self.state.version, e) for e in effects)
+        self.unchecked[self.state.version] = self.state
+        self._check(self._log())
 
     def _record(self, worker: Worker) -> None:
         self.unchecked[worker.last_state.version] = worker.last_state
@@ -254,6 +289,7 @@ class _Run:
             (ExecFault.TIMEOUT_BEFORE_COMMIT, self.cfg.p_timeout_before),
             (ExecFault.TIMEOUT_AFTER_COMMIT, self.cfg.p_timeout_after),
             (ExecFault.REFUSE, self.cfg.p_refuse),
+            (ExecFault.TIMEOUT_LANDS_LATE, self.cfg.p_timeout_lands_late),
         ):
             if roll < p:
                 self.faults[fault.value] += 1
@@ -357,7 +393,13 @@ class _Run:
         except ApprovalMismatch:
             return False
         self.approver_log.append(
-            ApproverDecision(event.approval_id, state.plan_hash, approved, decision)
+            ApproverDecision(
+                event.approval_id,
+                state.plan_hash,
+                approved,
+                decision,
+                decided_at + APPROVAL_TTL_MS,
+            )
         )
         return True
 
@@ -416,6 +458,7 @@ class _Run:
     def _round(self) -> bool:
         lo, hi = ROUND_MS
         self.clock.advance_to(self.clock.now_ms() + self.rng.randint(lo, hi))
+        self.external.apply_due(self.clock.now_ms())
         return self._due_timer() or self._approver() or self._chaos() or self._work()
 
     def run(self) -> SimResult:
@@ -444,6 +487,7 @@ class _Run:
             commits=tuple(self.external.commits),
             reconciles=self.external.reconciles,
             faults_fired=self.faults,
+            summary=self.state.summary,
         )
 
 

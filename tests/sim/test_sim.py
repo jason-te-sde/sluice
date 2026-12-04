@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from typing import Any
+
+from sluice.approvals.records import ApprovalRecord, ApprovalRegistry
+from sluice.core.events import ModelReplied
 from sluice.core.model import TERMINAL, Action, TaskStatus
+from sluice.store.base import StoredEvent
+from sluice.store.memory import MemoryStore
 from sluice.testkit.mockext import MockExternal
-from sluice.testkit.sim import Components, SimConfig, run_seed
+from sluice.testkit.sim import Components, SimConfig, SimResult, run_seed
+from sluice.worker.pump import Worker
 
 FAULTS = {
     "crash",
@@ -17,6 +25,7 @@ FAULTS = {
     "late_approval",
     "cancel",
     "index_lag",
+    "timeout_lands_late",
 }
 
 
@@ -50,3 +59,73 @@ def test_a_target_applying_writes_twice_stops_the_run_at_r1() -> None:
             assert result.violations[0].seq == result.events[-1].seq
             return
     raise AssertionError("no seed in 0..29 committed a set_field write")
+
+
+def first_violation(components: Components, seeds: int = 100) -> SimResult:
+    for seed in range(seeds):
+        result = run_seed(SimConfig(seed=seed), components)
+        if result.violations:
+            return result
+    raise AssertionError(f"no seed in 0..{seeds - 1} produced a violation")
+
+
+class ForgetfulStore(MemoryStore):
+    """Hands model replies back without their token counts."""
+
+    def read(self, task_id: str) -> list[StoredEvent]:
+        return [
+            replace(se, event=replace(se.event, input_tokens=0))
+            if isinstance(se.event, ModelReplied)
+            else se
+            for se in super().read(task_id)
+        ]
+
+
+def test_a_store_losing_data_on_read_back_is_caught_as_r4() -> None:
+    result = first_violation(Components(store_factory=ForgetfulStore), seeds=5)
+    assert {v.code for v in result.violations} == {"R4"}
+
+
+class NeverExpires:
+    """An approval registry whose records never lapse."""
+
+    def __init__(self, inner: ApprovalRegistry) -> None:
+        self._inner = inner
+
+    def get(self, approval_id: str) -> ApprovalRecord | None:
+        record = self._inner.get(approval_id)
+        return None if record is None else replace(record, expires_at=2**62)
+
+    def put(self, record: ApprovalRecord) -> None:
+        self._inner.put(record)
+
+    def revoke(self, approval_id: str) -> None:
+        self._inner.revoke(approval_id)
+
+
+class ExpiryBlindWorker(Worker):
+    """Executes on approvals that have expired."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        kwargs["approvals"] = NeverExpires(kwargs["approvals"])
+        super().__init__(**kwargs)
+
+
+def test_a_worker_ignoring_approval_expiry_is_caught_as_r2() -> None:
+    result = first_violation(Components(worker_cls=ExpiryBlindWorker))
+    first = result.violations[0]
+    assert first.code == "R2"
+    assert "after the approval expired" in first.detail
+
+
+class HastyWorker(Worker):
+    """Trusts an absent reconcile result immediately, ignoring the execute window."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        kwargs["cfg"] = replace(kwargs["cfg"], execute_timeout_ms=0)
+        super().__init__(**kwargs)
+
+
+def test_a_worker_trusting_absent_inside_the_execute_window_is_caught_as_r1() -> None:
+    result = first_violation(Components(worker_cls=HastyWorker))
+    assert result.violations[0].code == "R1"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 from sluice.approvals.records import ApprovalRecord, MemoryApprovals
 from sluice.core.canon import idempotency_key, plan_hash
@@ -18,7 +19,7 @@ from sluice.core.events import (
     Submitted,
     TimerFired,
 )
-from sluice.core.model import Action, Decision, Message, Outcome, ToolCall
+from sluice.core.model import Action, Decision, Level, Message, Outcome, ToolCall, ToolSpec
 from sluice.core.state import TaskState
 from sluice.core.step import fold
 from sluice.store.base import StoredEvent
@@ -33,6 +34,8 @@ PLAN = (SET, CREATE)
 HASH = plan_hash(CFG.binding_key, PLAN)
 K0 = idempotency_key(TASK, HASH, 0)
 K1 = idempotency_key(TASK, HASH, 1)
+K0_RETRY = idempotency_key(TASK, HASH + "-retry", 0)
+EXPIRES = 100_000
 SUBMITTED = Submitted("s", 0, TASK, "go", "m", ())
 
 
@@ -65,7 +68,7 @@ class History:
     )
     registry: MemoryApprovals = field(default_factory=MemoryApprovals)
     approver_log: list[ApproverDecision] = field(
-        default_factory=lambda: [ApproverDecision("apr-1", HASH, PLAN, Decision.APPROVE)]
+        default_factory=lambda: [ApproverDecision("apr-1", HASH, PLAN, Decision.APPROVE, EXPIRES)]
     )
     emitted: list[tuple[int, Effect]] = field(
         default_factory=lambda: [(1, execute(K0, 0, SET)), (3, execute(K1, 1, CREATE))]
@@ -74,7 +77,7 @@ class History:
     cfg: KernelConfig = CFG
 
     def __post_init__(self) -> None:
-        self.registry.put(ApprovalRecord("apr-1", TASK, HASH, "alice", 0, 100_000, PLAN))
+        self.registry.put(ApprovalRecord("apr-1", TASK, HASH, "alice", 0, EXPIRES, PLAN))
 
     def codes(self) -> list[str]:
         found = check(
@@ -99,6 +102,21 @@ def test_r1_detects_double_commit() -> None:
     assert h.codes() == ["R1"]
 
 
+def test_r1_detects_a_retry_under_a_fresh_key() -> None:
+    h = History()
+    h.log = stored(
+        (0, SUBMITTED),
+        (1, ActionDispatched("d0", 10, K0)),
+        (1, ActionDispatched("d0b", 11, K0_RETRY)),
+        (1, ActionCommitted("m0", 11, K0_RETRY, "ok")),
+        (2, ActionDispatched("d1", 20, K1)),
+        (2, ActionCommitted("m1", 20, K1, "ok")),
+    )
+    h.emitted.insert(1, (2, execute(K0_RETRY, 0, SET)))
+    h.commits.insert(1, Commit(K0_RETRY, "set_field", "a", dict(SET.args), 11))
+    assert h.codes() == ["R1"]
+
+
 def test_r2_detects_commit_without_approval_record() -> None:
     h = History()
     h.emitted[1] = (3, execute(K1, 1, CREATE, approval_id="apr-unknown"))
@@ -113,7 +131,7 @@ def test_r2_detects_commit_without_execute_effect() -> None:
 
 def test_r2_detects_commit_under_a_rejected_decision() -> None:
     h = History()
-    h.approver_log[0] = ApproverDecision("apr-1", HASH, PLAN, Decision.REJECT)
+    h.approver_log[0] = ApproverDecision("apr-1", HASH, PLAN, Decision.REJECT, EXPIRES)
     h.commits = h.commits[:1]
     assert h.codes() == ["R2"]
 
@@ -153,6 +171,18 @@ def test_r2_detects_out_of_order_dispatch() -> None:
     assert h.codes() == ["R2"]
 
 
+def test_r2_detects_dispatch_after_the_approver_set_expiry() -> None:
+    h = History()
+    h.approver_log[0] = ApproverDecision("apr-1", HASH, PLAN, Decision.APPROVE, 19)
+    assert h.codes() == ["R2"]
+
+
+def test_r2_allows_dispatch_at_the_expiry_instant() -> None:
+    h = History()
+    h.approver_log[0] = ApproverDecision("apr-1", HASH, PLAN, Decision.APPROVE, 20)
+    assert h.codes() == []
+
+
 def test_r3_detects_epoch_going_backwards() -> None:
     h = History()
     h.log = stored(
@@ -169,6 +199,17 @@ def test_r3_detects_epoch_going_backwards() -> None:
 def test_r4_detects_online_state_differing_from_replay() -> None:
     h = History()
     h.online = {1: replace(fold(TASK, [SUBMITTED], CFG), steps=5)}
+    assert h.codes() == ["R4"]
+
+
+def test_r4_replays_the_log_through_the_codec() -> None:
+    h = History()
+    # A tuple is not JSON: the codec writes it as a list, so the replay differs.
+    schema: dict[str, Any] = {"enum": ("open", "closed")}
+    lossy = Submitted("s", 0, TASK, "go", "m", (ToolSpec("t", Level.READ, "d", schema),))
+    h.log = stored((0, lossy))
+    h.commits = []
+    h.online = {1: fold(TASK, [lossy], CFG)}
     assert h.codes() == ["R4"]
 
 
@@ -241,6 +282,19 @@ def test_r7_allows_dispatch_after_absent() -> None:
     )
     h.commits = []
     assert h.codes() == []
+
+
+def test_r7_detects_a_retry_under_a_fresh_key_while_unknown() -> None:
+    h = History()
+    h.log = stored(
+        (0, SUBMITTED),
+        (1, ActionDispatched("d0", 10, K0)),
+        (1, ActionOutcomeUnknown("u0", 11, K0, "timeout")),
+        (2, ActionDispatched("d0b", 13, K0_RETRY)),
+    )
+    h.emitted.append((3, execute(K0_RETRY, 0, SET)))
+    h.commits = []
+    assert h.codes() == ["R7"]
 
 
 def test_r8_detects_dispatch_after_cancel() -> None:

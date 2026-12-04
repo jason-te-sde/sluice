@@ -1,7 +1,9 @@
 """Invariants R1-R8, checked over a task's log, the target's commits and the emitted effects.
 
 The checker is independent of the components under test: R2 always recomputes plan
-hashes with the true ``canon.plan_hash``, and R4 replays the log from scratch.
+hashes with the true ``canon.plan_hash`` and takes expiry from the approver's own
+record, R4 replays the stored log through the event codec, and R1 and R7 identify an
+action by its model call id as well as by the idempotency key the kernel derived.
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ from typing import Literal
 
 from sluice.approvals.records import ApprovalRegistry
 from sluice.core.canon import plan_hash
+from sluice.core.codec import decode_event, encode_event
 from sluice.core.config import KernelConfig
 from sluice.core.effects import CallModel, Effect, ExecuteAction
 from sluice.core.events import (
@@ -57,12 +60,14 @@ class ApproverDecision:
         plan: The plan the approver approved or rejected; for an edited
             approval, the edited plan.
         decision: Approve or reject.
+        expires_at: When the approver meant the approval to lapse, in epoch milliseconds.
     """
 
     approval_id: str
     plan_hash: str
     plan: tuple[Action, ...]
     decision: Decision
+    expires_at: int
 
 
 def check(
@@ -84,7 +89,8 @@ def check(
         registry: Approval records consulted by the worker.
         approver_log: Every decision the approver made.
         emitted: Every effect the kernel emitted, with the state version that produced it.
-        online: States the workers held, by version.
+        online: States to compare with a replay of the log through the event codec,
+            by version: the simulator's shadow and every state a worker held.
         cfg: Kernel configuration (binding key and step budget).
         fold_fn: The kernel fold under test, used to replay the log for R4.
 
@@ -92,14 +98,15 @@ def check(
         The violations, grouped in R1..R8 order.
     """
     last = log[-1].seq if log else 0
+    executes = {e.key: e for _, e in emitted if isinstance(e, ExecuteAction)}
     return [
-        *_at_most_once(commits, last),
-        *_approval_binding(log, commits, registry, approver_log, emitted, cfg, last),
+        *_at_most_once(commits, executes, last),
+        *_approval_binding(log, commits, registry, approver_log, executes, cfg, last),
         *_single_owner(log),
         *_replay_determinism(log, online, cfg, fold_fn),
         *_tool_call_pairing(emitted),
         *_step_budget(emitted, cfg),
-        *_no_blind_retry(log),
+        *_no_blind_retry(log, executes),
         *_no_write_after_cancel(log),
     ]
 
@@ -108,11 +115,23 @@ def _short(key: str) -> str:
     return key[:12]
 
 
-def _at_most_once(commits: Sequence[Commit], last: int) -> list[Violation]:
-    counts = Counter(c.key for c in commits)
+def _intent(key: str, executes: Mapping[str, ExecuteAction]) -> str:
+    """Name the action a key belongs to: its model call id when known, else the key itself.
+
+    Keying on the call id catches a retry under a fresh idempotency key, which a per-key
+    count would miss. It assumes call ids are unique within a task.
+    """
+    effect = executes.get(key)
+    return f"call {effect.action.call_id}" if effect is not None else f"key {_short(key)}"
+
+
+def _at_most_once(
+    commits: Sequence[Commit], executes: Mapping[str, ExecuteAction], last: int
+) -> list[Violation]:
+    counts = Counter(_intent(c.key, executes) for c in commits)
     return [
-        Violation("R1", f"key {_short(key)} committed {n} times", last)
-        for key, n in counts.items()
+        Violation("R1", f"{intent} committed {n} times", last)
+        for intent, n in counts.items()
         if n > 1
     ]
 
@@ -126,6 +145,7 @@ def _binding_error(
     effect: ExecuteAction | None,
     registry: ApprovalRegistry,
     approved: Mapping[str, ApproverDecision],
+    dispatches: Mapping[str, list[int]],
     cfg: KernelConfig,
 ) -> str | None:
     key = _short(commit.key)
@@ -150,6 +170,12 @@ def _binding_error(
         return f"commit of key {key}: action {effect.index} differs from the approved one"
     if commit.tool != expected.tool or commit.args != expected.args:
         return f"commit of key {key}: the target received other arguments than approved"
+    late = [at for at in dispatches.get(commit.key, []) if at > seen.expires_at]
+    if late:
+        return (
+            f"commit of key {key}: dispatched at {late[0]}, "
+            f"after the approval expired at {seen.expires_at}"
+        )
     return None
 
 
@@ -158,15 +184,19 @@ def _approval_binding(
     commits: Sequence[Commit],
     registry: ApprovalRegistry,
     approver_log: Sequence[ApproverDecision],
-    emitted: Sequence[tuple[int, Effect]],
+    executes: Mapping[str, ExecuteAction],
     cfg: KernelConfig,
     last: int,
 ) -> list[Violation]:
-    executes = {e.key: e for _, e in emitted if isinstance(e, ExecuteAction)}
     approved = {d.approval_id: d for d in approver_log if d.decision is Decision.APPROVE}
+    dispatches: dict[str, list[int]] = {}
+    for se in log:
+        if isinstance(se.event, ActionDispatched):
+            dispatches.setdefault(se.event.key, []).append(se.event.at)
     found: list[Violation] = []
     for commit in commits:
-        reason = _binding_error(commit, executes.get(commit.key), registry, approved, cfg)
+        effect = executes.get(commit.key)
+        reason = _binding_error(commit, effect, registry, approved, dispatches, cfg)
         if reason is not None:
             found.append(Violation("R2", reason, last))
     highest: dict[str, int] = {}
@@ -210,7 +240,7 @@ def _replay_determinism(
     cfg: KernelConfig,
     fold_fn: FoldFn,
 ) -> list[Violation]:
-    events = [se.event for se in log]
+    events = [decode_event(encode_event(se.event)) for se in log]
     found: list[Violation] = []
     for version, state in online.items():
         if version > len(events):
@@ -270,20 +300,23 @@ def _step_budget(emitted: Sequence[tuple[int, Effect]], cfg: KernelConfig) -> li
     ]
 
 
-def _no_blind_retry(log: Sequence[StoredEvent]) -> list[Violation]:
+def _no_blind_retry(
+    log: Sequence[StoredEvent], executes: Mapping[str, ExecuteAction]
+) -> list[Violation]:
     found: list[Violation] = []
     unknown: set[str] = set()
     for se in log:
         event = se.event
         if isinstance(event, ActionOutcomeUnknown):
-            unknown.add(event.key)
+            unknown.add(_intent(event.key, executes))
         elif isinstance(event, ReconcileResolved) and event.outcome is Outcome.ABSENT:
-            unknown.discard(event.key)
-        elif isinstance(event, ActionDispatched) and event.key in unknown:
+            unknown.discard(_intent(event.key, executes))
+        elif isinstance(event, ActionDispatched) and _intent(event.key, executes) in unknown:
             found.append(
                 Violation(
                     "R7",
-                    f"key {_short(event.key)} dispatched again before reconcile found it absent",
+                    f"{_intent(event.key, executes)} dispatched again (key {_short(event.key)}) "
+                    "before reconcile found it absent",
                     se.seq,
                 )
             )

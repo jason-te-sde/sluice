@@ -53,6 +53,7 @@ class ExecFault(StrEnum):
     TIMEOUT_BEFORE_COMMIT = "timeout_before_commit"
     TIMEOUT_AFTER_COMMIT = "timeout_after_commit"
     REFUSE = "refuse"
+    TIMEOUT_LANDS_LATE = "timeout_lands_late"
 
 
 class GetObjectArgs(BaseModel):
@@ -87,6 +88,8 @@ class MockExternal:
         objects: Object reference to (version, fields).
         commits: Every applied write, in order; never deduplicated.
         next_fault: Chooses the fault for each write that reaches the target.
+        next_delay_ms: How long after it was sent an in-flight write lands
+            (``TIMEOUT_LANDS_LATE``).
         reconciles: Number of reconcile calls served.
         index_lag_hits: Creation reconciles answered StillUnknown only because the
             created object was not yet searchable.
@@ -104,9 +107,11 @@ class MockExternal:
         self.objects: dict[str, tuple[int, dict[str, JSON]]] = {}
         self.commits: list[Commit] = []
         self.next_fault: Callable[[], ExecFault] = lambda: ExecFault.NONE
+        self.next_delay_ms: Callable[[], int] = lambda: 1
         self.reconciles = 0
         self.index_lag_hits = 0
         self._created_at: dict[str, int] = {}
+        self._in_flight: list[tuple[int, str, Action]] = []
 
     def tools(self) -> list[object]:
         """Return the read tool and the two write tools, ready for ``ToolRegistry.register``."""
@@ -125,11 +130,13 @@ class MockExternal:
 
     def describe(self, ref: str) -> str:
         """Return an object as canonical JSON."""
+        self.apply_due(self.clock.now_ms())
         version, fields = self.objects.get(ref, (0, {}))
         return canonical_json({"ref": ref, "version": version, "fields": fields}).decode()
 
     def bump(self, ref: str) -> None:
         """Simulate a concurrent edit by someone else: the version moves, nothing is logged."""
+        self.apply_due(self.clock.now_ms())
         version, fields = self.objects.get(ref, (0, {}))
         self.objects[ref] = (version + 1, fields)
 
@@ -142,52 +149,69 @@ class MockExternal:
             if self.objects[ref][1].get("label") == label and created + self.index_lag_ms <= now
         ]
 
-    def _fault(self) -> ExecFault:
+    def apply_due(self, now: int) -> None:
+        """Apply every in-flight write whose landing time has come, in landing order.
+
+        A write already accepted lands unconditionally: its version check happened
+        when it was sent.
+        """
+        due = sorted((w for w in self._in_flight if w[0] <= now), key=lambda w: w[0])
+        self._in_flight = [w for w in self._in_flight if w[0] > now]
+        for at, key, action in due:
+            self._apply(key, action, at)
+
+    def _apply(self, key: str, action: Action, at: int) -> Commit:
+        if action.tool == "set_field":
+            ref = action.target_ref or ""
+            version, fields = self.objects.get(ref, (0, {}))
+            field_name = str(action.args["field"])
+            self.objects[ref] = (version + 1, {**fields, field_name: action.args["value"]})
+        else:
+            ref = f"obj{len(self._created_at) + 1}"
+            self.objects[ref] = (1, {**action.args, "label": key})
+            self._created_at[ref] = at
+        commit = Commit(key, action.tool, ref, dict(action.args), at)
+        self.commits.append(commit)
+        return commit
+
+    def _write(self, action: Action, key: str) -> str:
+        now = self.clock.now_ms()
         fault = self.next_fault()
         if fault is ExecFault.TIMEOUT_BEFORE_COMMIT:
             raise OutcomeUnknown("timed out before the write reached the target")
-        return fault
-
-    def _commit(self, key: str, action: Action, ref: str, fault: ExecFault) -> str:
         if fault is ExecFault.REFUSE:
-            raise ActionRefused(f"the target refused {action.tool} on {ref}")
-        commit = Commit(key, action.tool, ref, dict(action.args), self.clock.now_ms())
-        self.commits.append(commit)
+            raise ActionRefused(f"the target refused {action.tool}")
+        if fault is ExecFault.TIMEOUT_LANDS_LATE:
+            self._in_flight.append((now + self.next_delay_ms(), key, action))
+            raise OutcomeUnknown("timed out while the write was still in flight")
+        commit = self._apply(key, action, now)
         if fault is ExecFault.TIMEOUT_AFTER_COMMIT:
             raise OutcomeUnknown("timed out after the write was applied")
         return _receipt(commit)
 
     def execute_set(self, action: Action, key: str) -> str:
         """Set a field if the target is still at the prepared version."""
-        ref = action.target_ref or ""
-        version, fields = self.objects.get(ref, (0, {}))
+        self.apply_due(self.clock.now_ms())
+        version = self.version(action.target_ref or "")
         if str(version) != action.target_version:
             raise TargetChanged(str(version))
-        fault = self._fault()
-        if fault is not ExecFault.REFUSE:
-            self.objects[ref] = (
-                version + 1,
-                {**fields, str(action.args["field"]): action.args["value"]},
-            )
-        return self._commit(key, action, ref, fault)
+        return self._write(action, key)
 
     def reconcile_set(self, key: str) -> ReconcileResult:
         """Look for a commit with the key."""
+        self.apply_due(self.clock.now_ms())
         self.reconciles += 1
         found = next((c for c in self.commits if c.key == key), None)
         return Absent() if found is None else Committed(_receipt(found))
 
     def execute_create(self, action: Action, key: str) -> str:
         """Create an object labelled with the idempotency key."""
-        fault = self._fault()
-        ref = f"obj{len(self._created_at) + 1}"
-        if fault is not ExecFault.REFUSE:
-            self.objects[ref] = (1, {**action.args, "label": key})
-            self._created_at[ref] = self.clock.now_ms()
-        return self._commit(key, action, ref, fault)
+        self.apply_due(self.clock.now_ms())
+        return self._write(action, key)
 
     def reconcile_create(self, key: str, since_dispatch_ms: int) -> ReconcileResult:
         """Search for the created object; trust a miss only after twice the index lag."""
+        self.apply_due(self.clock.now_ms())
         self.reconciles += 1
         found = self.search(key)
         if found:

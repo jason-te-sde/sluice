@@ -144,3 +144,44 @@ def test_create_reconcile_counts_index_lag_while_the_commit_is_hidden() -> None:
     clock.now += LAG
     assert isinstance(registry.reconcile(action, "k1", since_dispatch_ms=LAG), Committed)
     assert external.index_lag_hits == 1
+
+
+def test_a_late_landing_write_is_absent_until_it_lands() -> None:
+    clock, external, registry = world()
+    external.next_fault = lambda: ExecFault.TIMEOUT_LANDS_LATE
+    external.next_delay_ms = lambda: 300
+    action = prepared(registry, set_call())
+    sent_at = clock.now
+    with pytest.raises(OutcomeUnknown):
+        registry.execute(action, "k1")
+    assert external.commits == []
+    clock.now += 299
+    assert registry.reconcile(action, "k1", since_dispatch_ms=299) == Absent()
+    clock.now += 1
+    assert isinstance(registry.reconcile(action, "k1", since_dispatch_ms=300), Committed)
+    assert [(c.key, c.at) for c in external.commits] == [("k1", sent_at + 300)]
+
+
+def test_apply_due_lands_writes_without_a_reconcile() -> None:
+    clock, external, registry = world()
+    external.next_fault = lambda: ExecFault.TIMEOUT_LANDS_LATE
+    external.next_delay_ms = lambda: 10
+    with pytest.raises(OutcomeUnknown):
+        registry.execute(prepared(registry, create_call()), "k1")
+    external.apply_due(clock.now + 9)
+    assert external.commits == []
+    external.apply_due(clock.now + 10)
+    assert [c.key for c in external.commits] == ["k1"]
+
+
+def test_a_late_landing_write_applies_even_if_the_target_moved_meanwhile() -> None:
+    clock, external, registry = world()
+    external.next_fault = lambda: ExecFault.TIMEOUT_LANDS_LATE
+    external.next_delay_ms = lambda: 50
+    with pytest.raises(OutcomeUnknown):
+        registry.execute(prepared(registry, set_call()), "k1")
+    external.bump("a")
+    clock.now += 50
+    read = json.loads(registry.call_read(ToolCall("r", "get_object", {"ref": "a"})))
+    assert read == {"ref": "a", "version": 2, "fields": {"status": "open"}}
+    assert [c.key for c in external.commits] == ["k1"]
