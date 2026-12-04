@@ -64,6 +64,11 @@ class PostgresStore:
         """Remember the connection string. Run ``migrate`` first."""
         self._dsn = dsn
 
+    @property
+    def dsn(self) -> str:
+        """The connection string this store opens connections with."""
+        return self._dsn
+
     def create_task(self, submitted: Submitted) -> None:
         """Store the submission as seq 1, epoch 0."""
         with psycopg.connect(self._dsn) as conn:
