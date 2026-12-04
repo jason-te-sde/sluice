@@ -68,6 +68,7 @@ EVENTS: st.SearchStrategy[Event] = st.one_of(
         ApprovalDecided,
         **HEAD,
         plan_hash=TEXT,
+        request_id=TEXT,
         decision=st.sampled_from(Decision),
         approval_id=TEXT,
         approver=TEXT,

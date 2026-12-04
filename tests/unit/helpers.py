@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from itertools import count
 
 from sluice.core.config import KernelConfig
-from sluice.core.effects import PrepareActions
+from sluice.core.effects import PrepareActions, RequestApproval
 from sluice.core.events import (
     ActionCommitted,
     ActionDispatched,
@@ -130,6 +130,12 @@ def prepare_failed(effect_id: str, reason: str, *, at: int = 0) -> PrepareFailed
     return PrepareFailed(f"ev{_next()}", at, effect_id, reason)
 
 
+def ask(s: TaskState) -> str:
+    """Return the effect id of the approval request a task is waiting on."""
+    (request,) = [k for k, e in s.outstanding.items() if isinstance(e, RequestApproval)]
+    return request
+
+
 def decided(
     plan_hash: str | None,
     decision: Decision,
@@ -138,14 +144,16 @@ def decided(
     expires_at: int = 10_000,
     at: int = 0,
     approver: str = "alice",
+    request_id: str = "no-request",
     reason: str = "",
     modified: Sequence[Action] | None = None,
 ) -> ApprovalDecided:
-    """Build an ApprovalDecided event."""
+    """Build an ApprovalDecided event answering ``request_id``."""
     return ApprovalDecided(
         f"ev{_next()}",
         at,
         plan_hash or "",
+        request_id,
         decision,
         approval_id,
         approver,

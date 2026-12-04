@@ -263,6 +263,7 @@ def _on_approval_decided(state: TaskState, event: ApprovalDecided, cfg: KernelCo
     if (
         state.status is not TaskStatus.AWAITING_APPROVAL
         or event.plan_hash != state.plan_hash
+        or not isinstance(state.outstanding.get(event.request_id), RequestApproval)
         or event.at > event.expires_at
     ):
         return state, ()

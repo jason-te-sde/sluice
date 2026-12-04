@@ -71,9 +71,14 @@ class PrepareFailed(_Head):
 
 @dataclass(frozen=True, slots=True)
 class ApprovalDecided(_Head):
-    """A human approved or rejected a plan."""
+    """A human approved or rejected a plan.
+
+    ``request_id`` is the effect id of the ``RequestApproval`` the decision answers, so a
+    copy of the decision cannot authorize a later proposal of the same plan.
+    """
 
     plan_hash: str
+    request_id: str
     decision: Decision
     approval_id: str
     approver: str

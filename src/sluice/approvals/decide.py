@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from sluice.approvals.records import ApprovalRecord, ApprovalRegistry
 from sluice.core.canon import canonical_json
 from sluice.core.config import KernelConfig
+from sluice.core.effects import RequestApproval
 from sluice.core.events import ApprovalDecided
 from sluice.core.model import Action, Decision, TaskStatus
 from sluice.core.step import fold
@@ -55,7 +56,8 @@ def decide(
         The appended ApprovalDecided event.
 
     Raises:
-        ApprovalMismatch: If the task is not awaiting approval or the hash is not current.
+        ApprovalMismatch: If the task is not awaiting approval, has no outstanding request, or the
+            hash is not current.
     """
     for attempt in range(MAX_ATTEMPTS):
         stored = store.read(task_id)
@@ -65,15 +67,22 @@ def decide(
                 f"task {task_id} is {state.status} with plan hash {state.plan_hash}; "
                 f"decision was for plan hash {plan_hash}"
             )
+        asked = [k for k, e in state.outstanding.items() if isinstance(e, RequestApproval)]
+        if not asked:
+            raise ApprovalMismatch(f"task {task_id} has no outstanding approval request")
+        request_id = asked[0]
         bound = cfg.plan_hasher(cfg.binding_key, modified) if modified is not None else plan_hash
         approval_id = (
             "apr_"
-            + hashlib.sha256(canonical_json([task_id, bound, approver, now_ms])).hexdigest()[:24]
+            + hashlib.sha256(
+                canonical_json([task_id, request_id, bound, approver, now_ms])
+            ).hexdigest()[:24]
         )
         event = ApprovalDecided(
             event_id=event_id or f"{approval_id}:{decision}",
             at=now_ms,
             plan_hash=plan_hash,
+            request_id=request_id,
             decision=decision,
             approval_id=approval_id,
             approver=approver,
@@ -86,6 +95,7 @@ def decide(
                 ApprovalRecord(
                     approval_id=approval_id,
                     task_id=task_id,
+                    request_id=request_id,
                     plan_hash=bound,
                     approver=approver,
                     decided_at=now_ms,

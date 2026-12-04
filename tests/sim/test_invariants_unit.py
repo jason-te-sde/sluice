@@ -86,7 +86,7 @@ class History:
     cfg: KernelConfig = CFG
 
     def __post_init__(self) -> None:
-        self.registry.put(ApprovalRecord("apr-1", TASK, HASH, "alice", 0, EXPIRES, PLAN))
+        self.registry.put(ApprovalRecord("apr-1", TASK, REQ, HASH, "alice", 0, EXPIRES, PLAN))
 
     def codes(self) -> list[str]:
         found = check(
@@ -145,7 +145,7 @@ def test_r2_accepts_the_latest_request_for_a_remainder_reapproval() -> None:
     h.approver_log.append(
         ApproverDecision("apr-2", again, rest, (CREATE,), Decision.APPROVE, EXPIRES)
     )
-    h.registry.put(ApprovalRecord("apr-2", TASK, rest, "alice", 0, EXPIRES, (CREATE,)))
+    h.registry.put(ApprovalRecord("apr-2", TASK, again, rest, "alice", 0, EXPIRES, (CREATE,)))
     h.emitted[3] = (
         6,
         replace(execute(K1, 1, CREATE, approval_id="apr-2"), plan_hash=rest, index=0),
@@ -169,7 +169,7 @@ def test_r2_detects_commit_under_a_rejected_decision() -> None:
 def test_r2_detects_hash_that_does_not_bind_the_seen_plan() -> None:
     h = History()
     unbound = "0" * 64
-    h.registry.put(ApprovalRecord("apr-1", TASK, unbound, "alice", 0, 100_000, PLAN))
+    h.registry.put(ApprovalRecord("apr-1", TASK, REQ, unbound, "alice", 0, 100_000, PLAN))
     h.emitted[1] = (4, replace(execute(K0, 0, SET), plan_hash=unbound))
     h.commits = h.commits[:1]
     assert h.codes() == ["R2"]

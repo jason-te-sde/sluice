@@ -14,8 +14,9 @@ class ApprovalRecord:
     """What a human approved, kept outside the event log for execution-time checks.
 
     Attributes:
-        approval_id: Identifier derived from the task, bound hash, approver and time.
+        approval_id: Identifier derived from the task, request, bound hash, approver and time.
         task_id: The task the approval belongs to.
+        request_id: Effect id of the approval request the decision answered.
         plan_hash: Hash of the approved plan.
         approver: Who approved.
         decided_at: Decision time in epoch milliseconds.
@@ -26,6 +27,7 @@ class ApprovalRecord:
 
     approval_id: str
     task_id: str
+    request_id: str
     plan_hash: str
     approver: str
     decided_at: int

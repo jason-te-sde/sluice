@@ -20,6 +20,7 @@ from sluice.core.step import step
 from tests.unit.helpers import (
     SPECS,
     action_for,
+    ask,
     awaiting,
     call,
     cancelled,
@@ -44,7 +45,11 @@ def key(s: TaskState, i: int) -> str:
 
 def executing(n: int = 1, *, expires_at: int = 10_000_000) -> TaskState:
     s = awaiting([w(f"c{i}", "set_field", {"ref": f"o{i}", "v": i}) for i in range(n)])
-    s, _ = step(s, decided(s.plan_hash, Decision.APPROVE, "apr-1", expires_at=expires_at), cfg)
+    s, _ = step(
+        s,
+        decided(s.plan_hash, Decision.APPROVE, "apr-1", expires_at=expires_at, request_id=ask(s)),
+        cfg,
+    )
     return s
 
 

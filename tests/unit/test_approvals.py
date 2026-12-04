@@ -11,7 +11,7 @@ from sluice.approvals.decide import ApprovalMismatch, decide
 from sluice.approvals.records import ApprovalRecord, MemoryApprovals
 from sluice.approvals.verify import verify_execution
 from sluice.core.config import KernelConfig
-from sluice.core.effects import ExecuteAction, PrepareActions
+from sluice.core.effects import ExecuteAction, PrepareActions, RequestApproval
 from sluice.core.events import ApprovalDecided
 from sluice.core.model import Action, Decision, TaskStatus
 from sluice.core.step import fold
@@ -37,6 +37,45 @@ def _awaiting_store() -> tuple[MemoryStore, str, tuple[Action, ...]]:
     assert state.status is TaskStatus.AWAITING_APPROVAL
     assert state.plan_hash is not None
     return store, state.plan_hash, actions
+
+
+def test_decide_binds_the_decision_to_the_outstanding_request() -> None:
+    store, digest, _ = _awaiting_store()
+    registry = MemoryApprovals()
+    state = fold("t1", [se.event for se in store.read("t1")], CFG)
+    (request,) = [k for k, e in state.outstanding.items() if isinstance(e, RequestApproval)]
+    event = decide(
+        store=store,
+        registry=registry,
+        cfg=CFG,
+        task_id="t1",
+        plan_hash=digest,
+        approver="alice",
+        decision=Decision.APPROVE,
+        now_ms=10,
+    )
+    assert event.request_id == request
+    record = registry.get(event.approval_id)
+    assert record is not None
+    assert record.request_id == request
+
+
+def test_decide_raises_when_no_request_is_outstanding() -> None:
+    store = MemoryStore()
+    store.create_task(submitted("t1", "go", tools=SPECS))
+    registry = MemoryApprovals()
+    with pytest.raises(ApprovalMismatch):
+        decide(
+            store=store,
+            registry=registry,
+            cfg=CFG,
+            task_id="t1",
+            plan_hash="whatever",
+            approver="alice",
+            decision=Decision.APPROVE,
+            now_ms=10,
+        )
+    assert len(store.read("t1")) == 1
 
 
 def test_decide_rejects_mismatched_hash() -> None:
@@ -177,7 +216,7 @@ def _record_and_effect() -> tuple[ApprovalRecord, ExecuteAction]:
         action_for(w("c2", args={"ref": "r2", "v": "é"})),
     )
     digest = CFG.plan_hasher(CFG.binding_key, plan)
-    record = ApprovalRecord("apr-1", "t1", digest, "alice", 100, 1_000, plan)
+    record = ApprovalRecord("apr-1", "t1", "t1:3:0", digest, "alice", 100, 1_000, plan)
     effect = ExecuteAction("t1:5:0", "key", 1, plan[1], digest, "apr-1")
     return record, effect
 
