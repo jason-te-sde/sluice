@@ -1320,6 +1320,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "httpx2" },
     { name = "hypothesis" },
     { name = "mypy" },
     { name = "opentelemetry-sdk" },
@@ -1342,6 +1343,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "httpx2", specifier = ">=2.17.1" },
     { name = "hypothesis", specifier = ">=6.170.28" },
     { name = "mypy", specifier = ">=2.4.1" },
     { name = "opentelemetry-sdk", specifier = ">=1.45.3" },
