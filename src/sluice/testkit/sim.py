@@ -61,6 +61,7 @@ FAULTS = (
     "refuse",
     "bump",
     "replay_approval",
+    "replay_to_open_request",
     "late_approval",
     "cancel",
     "index_lag",
@@ -113,6 +114,9 @@ class SimConfig:
         p_reject: Chance that the approver rejects a plan.
         p_modify: Chance that the approver edits a plan before approving it.
         p_replay_approval: Chance per round that an earlier approval is delivered again.
+        p_replay_to_open_request: Chance, whenever a proposal waits on its decision and an
+            earlier request was approved with an identical plan, that this approval is
+            delivered into the open request first.
         p_late_approval: Chance that an approval reaches the log after it expired.
         p_cancel: Chance per round that the task is cancelled.
         p_repeat_plan: Chance that a write turn repeats an earlier write batch byte-identically.
@@ -136,6 +140,7 @@ class SimConfig:
     p_reject: float = 0.15
     p_modify: float = 0.10
     p_replay_approval: float = 0.08
+    p_replay_to_open_request: float = 0.5
     p_late_approval: float = 0.05
     p_cancel: float = 0.01
     p_repeat_plan: float = 0.15
@@ -374,6 +379,8 @@ class _Run:
         if not asked:
             return False
         request_id = asked[0]
+        if self._replay_to_open_request(state, request_id):
+            return True
         cfg = self.cfg
         roll = self.rng.random()
         decision, approved, decided_at = Decision.APPROVE, state.plan, self.clock.now_ms()
@@ -411,6 +418,25 @@ class _Run:
                 decided_at + APPROVAL_TTL_MS,
             )
         )
+        return True
+
+    def _replay_to_open_request(self, state: TaskState, request_id: str) -> bool:
+        """Deliver an old approval of an identical plan into the request now open."""
+        log = self._log()
+        older = [
+            se.event
+            for se in log
+            if isinstance(se.event, ApprovalDecided)
+            and se.event.decision is Decision.APPROVE
+            and se.event.plan_hash == state.plan_hash
+            and se.event.request_id != request_id
+        ]
+        if not older or self.rng.random() >= self.cfg.p_replay_to_open_request:
+            return False
+        self.faults["replay_to_open_request"] += 1
+        old = self.rng.choice(older)
+        copy = replace(old, event_id=f"{old.event_id}/open-{self.faults['replay_to_open_request']}")
+        self.store.append_external(TASK_ID, copy, expected_version=len(log))
         return True
 
     def _chaos(self) -> bool:

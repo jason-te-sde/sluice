@@ -23,6 +23,7 @@ FAULTS = {
     "refuse",
     "bump",
     "replay_approval",
+    "replay_to_open_request",
     "late_approval",
     "cancel",
     "index_lag",

@@ -31,6 +31,7 @@ def test_soak_exercises_the_hard_paths() -> None:
         "refuse",
         "bump",
         "replay_approval",
+        "replay_to_open_request",
         "late_approval",
         "cancel",
         "index_lag",
