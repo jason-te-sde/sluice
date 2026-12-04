@@ -14,7 +14,7 @@ from sluice.core.effects import (
     PrepareActions,
     RequestApproval,
 )
-from sluice.core.model import Action, ActionState, Decision, TaskStatus
+from sluice.core.model import Action, ActionState, Decision, TaskStatus, ToolCall
 from sluice.core.state import TaskState
 from sluice.core.step import step
 from tests.unit.helpers import (
@@ -55,8 +55,7 @@ def approved(s: TaskState, *, expires_at: int = 10_000, at: int = 0) -> TaskStat
 
 
 def key(s: TaskState, i: int) -> str:
-    assert s.plan_hash is not None
-    return idempotency_key("t1", s.plan_hash, i)
+    return s.action_keys[i]
 
 
 def tool_msgs(s: TaskState) -> list[tuple[str | None, str]]:
@@ -114,7 +113,7 @@ def test_approve_executes_first_action_with_idempotency_key() -> None:
     assert (ex.index, ex.approval_id, ex.key) == (
         0,
         "apr-1",
-        idempotency_key("t1", s.plan_hash or "", 0),
+        idempotency_key("t1", "t1:2:0", 0),
     )
     assert s.status is TaskStatus.EXECUTING
     assert not any(isinstance(e, RequestApproval) for e in s.outstanding.values())
@@ -386,3 +385,70 @@ def _build(kind: str, s: TaskState, data: st.DataObject, clock: int, n: int):  #
     if kind == "stale":
         return stale(k, "v9", at=clock)
     return rejected(k, "nope", at=clock)
+
+
+def _propose_again(s: TaskState, calls: list[ToolCall]) -> TaskState:
+    """Take a task whose plan just finished back through a model turn proposing ``calls``."""
+    assert s.status is TaskStatus.RUNNING
+    (model_id,) = [k for k, e in s.outstanding.items() if isinstance(e, CallModel)]
+    s, _ = step(s, replied(model_id, calls=calls), cfg)
+    (prep_id,) = [k for k, e in s.outstanding.items() if isinstance(e, PrepareActions)]
+    s, _ = step(s, prepared(prep_id, [action_for(c) for c in calls]), cfg)
+    return s
+
+
+def test_identical_proposals_get_distinct_keys() -> None:
+    first_calls = [w("c1", "set_field", {"ref": "o1", "v": 1})]
+    s = awaiting(first_calls)
+    s, fx = step(s, decided(s.plan_hash, Decision.APPROVE, "apr-1", expires_at=10_000), cfg)
+    (ex1,) = fx
+    assert isinstance(ex1, ExecuteAction)
+    s, _ = step(s, dispatched(ex1.key), cfg)
+    s, _ = step(s, committed(ex1.key, "created"), cfg)
+    s = _propose_again(s, [w("c2", "set_field", {"ref": "o1", "v": 1})])
+    first_hash = ex1.plan_hash
+    assert s.plan_hash == first_hash
+    s, fx = step(s, decided(s.plan_hash, Decision.APPROVE, "apr-2", expires_at=10_000), cfg)
+    (ex2,) = fx
+    assert isinstance(ex2, ExecuteAction)
+    assert ex2.action.tool == ex1.action.tool
+    assert ex2.action.args == ex1.action.args
+    assert ex2.key != ex1.key
+
+
+def test_modified_approval_keeps_keys() -> None:
+    s = two()
+    before = s.action_keys
+    mod = (replace(s.plan[0], args={"ref": "o1", "v": 99}), s.plan[1])
+    s, fx = step(s, decided(s.plan_hash, Decision.APPROVE, "apr-1", modified=mod), cfg)
+    (ex,) = fx
+    assert isinstance(ex, ExecuteAction)
+    assert s.action_keys == before
+    assert ex.key == before[0]
+
+
+def test_remainder_reapproval_keeps_original_keys() -> None:
+    s = approved(two(), expires_at=1_000, at=0)
+    before = s.action_keys
+    s, _ = step(s, dispatched(before[0], at=10), cfg)
+    s, fx = step(s, committed(before[0], "ok", at=1_500), cfg)
+    assert isinstance(fx[0], RequestApproval)
+    assert s.action_keys == (before[1],)
+    s, fx = step(
+        s, decided(s.plan_hash, Decision.APPROVE, "apr-2", expires_at=10_000, at=1_600), cfg
+    )
+    (ex,) = fx
+    assert isinstance(ex, ExecuteAction)
+    assert ex.key == before[1]
+
+
+def test_keys_are_stable_under_replay() -> None:
+    def run() -> TaskState:
+        s = approved(two())
+        s, _ = step(s, dispatched(s.action_keys[0]), cfg)
+        s, _ = step(s, committed(s.action_keys[0], "r1"), cfg)
+        return s
+
+    a, b = run(), run()
+    assert a.action_keys == b.action_keys
+    assert len(set(a.action_keys)) == 2

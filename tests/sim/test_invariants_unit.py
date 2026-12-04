@@ -13,6 +13,7 @@ from sluice.core.events import (
     ActionCommitted,
     ActionDispatched,
     ActionOutcomeUnknown,
+    ActionsPrepared,
     Cancelled,
     Event,
     ReconcileResolved,
@@ -32,9 +33,10 @@ SET = Action("c1", "set_field", {"ref": "a", "field": "status", "value": "open"}
 CREATE = Action("c2", "create_object", {"parent": "a", "title": "note"}, None, None)
 PLAN = (SET, CREATE)
 HASH = plan_hash(CFG.binding_key, PLAN)
-K0 = idempotency_key(TASK, HASH, 0)
-K1 = idempotency_key(TASK, HASH, 1)
-K0_RETRY = idempotency_key(TASK, HASH + "-retry", 0)
+PREP = f"{TASK}:2:0"
+K0 = idempotency_key(TASK, PREP, 0)
+K1 = idempotency_key(TASK, PREP, 1)
+K0_RETRY = idempotency_key(TASK, PREP + "-retry", 0)
 EXPIRES = 100_000
 SUBMITTED = Submitted("s", 0, TASK, "go", "m", ())
 
@@ -163,6 +165,7 @@ def test_r2_detects_out_of_order_dispatch() -> None:
     h = History()
     h.log = stored(
         (0, SUBMITTED),
+        (0, ActionsPrepared("p", 0, PREP, PLAN)),
         (1, ActionDispatched("d1", 10, K1)),
         (1, ActionCommitted("m1", 10, K1, "ok")),
         (2, ActionDispatched("d0", 20, K0)),

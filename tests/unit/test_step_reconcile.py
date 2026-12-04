@@ -1,7 +1,6 @@
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from sluice.core.canon import idempotency_key
 from sluice.core.config import KernelConfig
 from sluice.core.effects import (
     CallModel,
@@ -40,8 +39,7 @@ BACKOFF = (1_000, 2_000, 4_000, 8_000, 16_000, 32_000)
 
 
 def key(s: TaskState, i: int) -> str:
-    assert s.plan_hash is not None
-    return idempotency_key("t1", s.plan_hash, i)
+    return s.action_keys[i]
 
 
 def executing(n: int = 1, *, expires_at: int = 10_000_000) -> TaskState:

@@ -30,6 +30,7 @@ class TaskState:
         approval_id: Identifier of the current approval.
         approval_expires_at: Expiry of the current approval in epoch milliseconds.
         action_states: Per-action lifecycle states, aligned with plan.
+        action_keys: Idempotency key per action, aligned with plan; assigned once per proposal.
         reconcile_attempts: Reconcile attempts per action key.
         dispatched_at: Dispatch time per action key in epoch milliseconds.
         cancelled: Whether cancellation was requested.
@@ -53,6 +54,7 @@ class TaskState:
     approval_id: str | None = None
     approval_expires_at: int | None = None
     action_states: tuple[ActionState, ...] = ()
+    action_keys: tuple[str, ...] = ()
     reconcile_attempts: dict[str, int] = field(default_factory=dict)
     dispatched_at: dict[str, int] = field(default_factory=dict)
     cancelled: bool = False

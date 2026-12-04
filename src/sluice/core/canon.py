@@ -43,6 +43,9 @@ def plan_hash(key: bytes, plan: Sequence[Action]) -> str:
     return hmac.new(key, canonical_json(body), "sha256").hexdigest()
 
 
-def idempotency_key(task_id: str, plan_hash: str, index: int) -> str:
-    """Derive the idempotency key of the action at ``index`` in an approved plan."""
-    return hashlib.sha256(canonical_json([task_id, plan_hash, index])).hexdigest()
+def idempotency_key(task_id: str, scope: str, index: int) -> str:
+    """Derive the idempotency key of the action at ``index`` within one proposal.
+
+    ``scope`` identifies the proposal, so two byte-identical proposals never share keys.
+    """
+    return hashlib.sha256(canonical_json([task_id, scope, index])).hexdigest()

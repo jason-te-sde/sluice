@@ -14,13 +14,14 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from sluice.approvals.records import ApprovalRegistry
-from sluice.core.canon import plan_hash
+from sluice.core.canon import idempotency_key, plan_hash
 from sluice.core.codec import decode_event, encode_event
 from sluice.core.config import KernelConfig
 from sluice.core.effects import CallModel, Effect, ExecuteAction
 from sluice.core.events import (
     ActionDispatched,
     ActionOutcomeUnknown,
+    ActionsPrepared,
     Cancelled,
     Event,
     ReconcileResolved,
@@ -199,24 +200,33 @@ def _approval_binding(
         reason = _binding_error(commit, effect, registry, approved, dispatches, cfg)
         if reason is not None:
             found.append(Violation("R2", reason, last))
+    # Position of each key within the proposal that minted it. Identical plans proposed
+    # twice share a hash, and a replayed approval may cover both, so order is per proposal.
+    origin: dict[str, tuple[str, int]] = {}
+    for se in log:
+        if isinstance(se.event, ActionsPrepared):
+            prep = se.event.effect_id
+            task = prep.rsplit(":", 2)[0]
+            for i in range(len(se.event.actions)):
+                origin[idempotency_key(task, prep, i)] = (prep, i)
     highest: dict[str, int] = {}
     for se in log:
         if not isinstance(se.event, ActionDispatched):
             continue
-        effect = executes.get(se.event.key)
-        if effect is None:
+        placed = origin.get(se.event.key)
+        if placed is None:
             continue
-        top = highest.get(effect.plan_hash, -1)
-        if effect.index < top:
+        prep, position = placed
+        top = highest.get(prep, -1)
+        if position < top:
             found.append(
                 Violation(
                     "R2",
-                    f"index {effect.index} of plan {_short(effect.plan_hash)} "
-                    f"dispatched after index {top}",
+                    f"action {position} of proposal {prep} dispatched after action {top}",
                     se.seq,
                 )
             )
-        highest[effect.plan_hash] = max(top, effect.index)
+        highest[prep] = max(top, position)
     return found
 
 

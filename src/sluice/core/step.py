@@ -234,6 +234,9 @@ def _on_actions_prepared(state: TaskState, event: ActionsPrepared, cfg: KernelCo
         plan=event.actions,
         plan_hash=digest,
         action_states=(ActionState.PENDING,) * len(event.actions),
+        action_keys=tuple(
+            idempotency_key(state.task_id, event.effect_id, i) for i in range(len(event.actions))
+        ),
         status=TaskStatus.AWAITING_APPROVAL,
     )
     return state, (RequestApproval(_UNASSIGNED, event.actions, digest),)
@@ -434,16 +437,7 @@ def _on_timer_fired(state: TaskState, event: TimerFired) -> Result:
 
 
 def _index_of_plan_key(state: TaskState, key: str) -> int | None:
-    if state.plan_hash is None:
-        return None
-    return next(
-        (
-            i
-            for i in range(len(state.plan))
-            if idempotency_key(state.task_id, state.plan_hash, i) == key
-        ),
-        None,
-    )
+    return state.action_keys.index(key) if key in state.action_keys else None
 
 
 def _advance(state: TaskState, at: int, cfg: KernelConfig) -> Result:
@@ -455,17 +449,19 @@ def _advance(state: TaskState, at: int, cfg: KernelConfig) -> Result:
     if index is None:
         return _resume(state, cfg)
     if state.approval_expires_at is not None and at > state.approval_expires_at:
-        remainder = tuple(
-            a
-            for a, st in zip(state.plan, state.action_states, strict=True)
+        kept = [
+            (a, k)
+            for a, k, st in zip(state.plan, state.action_keys, state.action_states, strict=True)
             if st is ActionState.PENDING
-        )
+        ]
+        remainder = tuple(a for a, _ in kept)
         digest = cfg.plan_hasher(cfg.binding_key, remainder)
         state = replace(
             state,
             plan=remainder,
             plan_hash=digest,
             action_states=(ActionState.PENDING,) * len(remainder),
+            action_keys=tuple(k for _, k in kept),
             approval_id=None,
             approval_expires_at=None,
             status=TaskStatus.AWAITING_APPROVAL,
@@ -475,7 +471,7 @@ def _advance(state: TaskState, at: int, cfg: KernelConfig) -> Result:
     assert state.approval_id is not None
     execute = ExecuteAction(
         _UNASSIGNED,
-        idempotency_key(state.task_id, state.plan_hash, index),
+        state.action_keys[index],
         index,
         state.plan[index],
         state.plan_hash,
