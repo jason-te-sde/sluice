@@ -1,0 +1,1 @@
+{"id":"msg_1","type":"message","role":"assistant","model":"claude-test","stop_sequence":null,"content":[],"stop_reason":"refusal","stop_details":{"type":"refusal","category":"cyber","explanation":null},"usage":{"input_tokens":11,"output_tokens":7}}

@@ -1,0 +1,119 @@
+"""Adapter for OpenAI-compatible chat completions (OpenAI, Ollama, vLLM, DigitalOcean)."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Sequence
+from typing import Any
+
+import httpx
+
+from sluice.core.model import Message, ToolCall, ToolSpec
+from sluice.models.base import ModelError, ModelReply
+
+
+def to_provider_messages(system: str, messages: Sequence[Message]) -> list[dict[str, Any]]:
+    """Map conversation messages to chat completion messages."""
+    out: list[dict[str, Any]] = []
+    if system:
+        out.append({"role": "system", "content": system})
+    for m in messages:
+        if m.role == "tool":
+            out.append({"role": "tool", "tool_call_id": m.call_id, "content": m.content})
+        elif m.role == "assistant":
+            msg: dict[str, Any] = {"role": "assistant", "content": m.content}
+            if m.tool_calls:
+                msg["tool_calls"] = [
+                    {
+                        "id": c.call_id,
+                        "type": "function",
+                        "function": {"name": c.tool, "arguments": json.dumps(c.args)},
+                    }
+                    for c in m.tool_calls
+                ]
+            out.append(msg)
+        else:
+            out.append({"role": "user", "content": m.content})
+    return out
+
+
+def _parse_call(raw: dict[str, Any]) -> ToolCall:
+    fn = raw["function"]
+    try:
+        args = json.loads(fn["arguments"])
+        if not isinstance(args, dict):
+            raise TypeError(f"arguments must be a JSON object, got {type(args).__name__}")
+    except (ValueError, TypeError) as exc:
+        return ToolCall(raw["id"], fn["name"], {}, args_error=str(exc))
+    return ToolCall(raw["id"], fn["name"], args)
+
+
+class OpenAICompatAdapter:
+    """Posts to `{base_url}/chat/completions` over httpx."""
+
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str | None,
+        *,
+        http: httpx.Client | None = None,
+        max_tokens: int | None = None,
+        provider: str = "openai",
+        timeout_s: float = 120.0,
+    ) -> None:
+        """Create an adapter for the endpoint at `base_url`."""
+        self._url = f"{base_url.rstrip('/')}/chat/completions"
+        self._api_key = api_key
+        self._http = http if http is not None else httpx.Client(timeout=timeout_s)
+        self._max_tokens = max_tokens
+        self.provider = provider
+
+    def complete(
+        self,
+        model: str,
+        system: str,
+        messages: Sequence[Message],
+        tools: Sequence[ToolSpec],
+    ) -> ModelReply:
+        """Run one turn; sampling parameters are never sent."""
+        body: dict[str, Any] = {
+            "model": model,
+            "messages": to_provider_messages(system, messages),
+        }
+        if tools:
+            body["tools"] = [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": t.name,
+                        "description": t.description,
+                        "parameters": t.input_schema,
+                    },
+                }
+                for t in tools
+            ]
+        if self._max_tokens is not None:
+            body["max_tokens"] = self._max_tokens
+        headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
+        try:
+            response = self._http.post(self._url, json=body, headers=headers)
+        except httpx.TransportError as exc:
+            raise ModelError(f"transport failure: {exc}", transient=True) from exc
+        status = response.status_code
+        if status >= 400:
+            raise ModelError(
+                f"{self.provider} returned {status}: {response.text[:200]}",
+                transient=status == 429 or status >= 500,
+            )
+        try:
+            data = response.json()
+            message = data["choices"][0]["message"]
+        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            raise ModelError(f"malformed response: {exc}", transient=False) from exc
+        usage = data.get("usage") or {}
+        return ModelReply(
+            message.get("content") or "",
+            tuple(_parse_call(c) for c in message.get("tool_calls") or ()),
+            usage.get("prompt_tokens", 0),
+            usage.get("completion_tokens", 0),
+        )
