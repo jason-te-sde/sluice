@@ -2,27 +2,49 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import replace
 
+from sluice.core.canon import idempotency_key
 from sluice.core.config import KernelConfig
 from sluice.core.effects import (
     CallModel,
     CallTool,
     Effect,
+    ExecuteAction,
     Finish,
     Notify,
     PrepareActions,
+    Reconcile,
+    RequestApproval,
+    SetTimer,
 )
 from sluice.core.events import (
+    ActionCommitted,
+    ActionDispatched,
+    ActionRejected,
+    ActionsPrepared,
+    ActionStale,
+    ApprovalDecided,
+    Cancelled,
     EffectDone,
     Event,
     ModelFailed,
     ModelReplied,
+    PrepareFailed,
     Submitted,
     ToolReturned,
 )
-from sluice.core.model import TERMINAL, Level, Message, TaskStatus, ToolCall
+from sluice.core.model import (
+    TERMINAL,
+    Action,
+    ActionState,
+    Decision,
+    Level,
+    Message,
+    TaskStatus,
+    ToolCall,
+)
 from sluice.core.state import TaskState
 
 type Result = tuple[TaskState, tuple[Effect, ...]]
@@ -84,6 +106,22 @@ def _dispatch(state: TaskState, event: Event, cfg: KernelConfig) -> Result:
             return _on_model_failed(state, event)
         case ToolReturned():
             return _on_tool_returned(state, event, cfg)
+        case ActionsPrepared():
+            return _on_actions_prepared(state, event, cfg)
+        case PrepareFailed():
+            return _on_prepare_failed(state, event, cfg)
+        case ApprovalDecided():
+            return _on_approval_decided(state, event, cfg)
+        case ActionDispatched():
+            return _on_action_dispatched(state, event)
+        case ActionCommitted():
+            return _on_action_committed(state, event, cfg)
+        case ActionRejected():
+            return _on_action_rejected(state, event)
+        case ActionStale():
+            return _on_action_stale(state, event, cfg)
+        case Cancelled():
+            return _on_cancelled(state, event)
         case EffectDone():
             return _on_effect_done(state, event)
         case _:
@@ -171,6 +209,249 @@ def _on_tool_returned(state: TaskState, event: ToolReturned, cfg: KernelConfig) 
     if state.pending:
         return state, ()
     return _next_model_call(state, cfg)
+
+
+def _on_actions_prepared(state: TaskState, event: ActionsPrepared, cfg: KernelConfig) -> Result:
+    effect = state.outstanding.get(event.effect_id)
+    if not isinstance(effect, PrepareActions):
+        return state, ()
+    if not _same_calls(effect.calls, event.actions):
+        return _fail_prepare(state, event.effect_id, "prepared actions do not match calls", cfg)
+    digest = cfg.plan_hasher(cfg.binding_key, event.actions)
+    state = replace(
+        state,
+        outstanding=_without(state, event.effect_id),
+        plan=event.actions,
+        plan_hash=digest,
+        action_states=(ActionState.PENDING,) * len(event.actions),
+        status=TaskStatus.AWAITING_APPROVAL,
+    )
+    return state, (RequestApproval(_UNASSIGNED, event.actions, digest),)
+
+
+def _on_prepare_failed(state: TaskState, event: PrepareFailed, cfg: KernelConfig) -> Result:
+    if not isinstance(state.outstanding.get(event.effect_id), PrepareActions):
+        return state, ()
+    return _fail_prepare(state, event.effect_id, event.reason, cfg)
+
+
+def _fail_prepare(state: TaskState, effect_id: str, reason: str, cfg: KernelConfig) -> Result:
+    effect = state.outstanding[effect_id]
+    assert isinstance(effect, PrepareActions)
+    state = replace(state, outstanding=_without(state, effect_id))
+    for tc in effect.calls:
+        state = _with_tool_message(state, tc.call_id, f"could not prepare action: {reason}", True)
+    gone = {tc.call_id for tc in effect.calls}
+    state = replace(state, pending=tuple(p for p in state.pending if p not in gone))
+    return _resume(state, cfg)
+
+
+def _on_approval_decided(state: TaskState, event: ApprovalDecided, cfg: KernelConfig) -> Result:
+    if (
+        state.status is not TaskStatus.AWAITING_APPROVAL
+        or event.plan_hash != state.plan_hash
+        or event.at > event.expires_at
+    ):
+        return state, ()
+    if event.decision is Decision.REJECT:
+        state = _drop_effects(state, lambda e: isinstance(e, RequestApproval))
+        state = _void_pending(state, f"rejected by {event.approver}: {event.reason}")
+        return _resume(state, cfg)
+    plan, digest = state.plan, state.plan_hash
+    if event.modified is not None:
+        if not _same_calls(plan, event.modified):
+            return state, ()
+        plan, digest = event.modified, cfg.plan_hasher(cfg.binding_key, event.modified)
+    state = _drop_effects(state, lambda e: isinstance(e, RequestApproval))
+    state = replace(
+        state,
+        plan=plan,
+        plan_hash=digest,
+        approval_id=event.approval_id,
+        approval_expires_at=event.expires_at,
+        status=TaskStatus.EXECUTING,
+    )
+    return _advance(state, event.at, cfg)
+
+
+def _on_action_dispatched(state: TaskState, event: ActionDispatched) -> Result:
+    effect = _execute_for(state, event.key)
+    if effect is None or state.action_states[effect.index] is not ActionState.PENDING:
+        return state, ()
+    state = _set_action(state, effect.index, ActionState.DISPATCHED)
+    return replace(state, dispatched_at={**state.dispatched_at, event.key: event.at}), ()
+
+
+def _on_action_committed(state: TaskState, event: ActionCommitted, cfg: KernelConfig) -> Result:
+    index = _index_of_key(state, event.key)
+    if index is None:
+        return state, ()
+    state = _drop_key(state, event.key)
+    state = _set_action(state, index, ActionState.COMMITTED)
+    call_id = state.plan[index].call_id
+    state = _with_tool_message(state, call_id, event.result, False)
+    state = replace(state, pending=tuple(p for p in state.pending if p != call_id))
+    return _advance(state, event.at, cfg)
+
+
+def _on_action_rejected(state: TaskState, event: ActionRejected) -> Result:
+    effect = _execute_for(state, event.key)
+    if effect is None:
+        return state, ()
+    i = effect.index
+    state = _drop_key(state, event.key)
+    state = _set_action(state, i, ActionState.REJECTED)
+    state = _resolve_call(state, i, f"rejected by target system: {event.reason}")
+    state = _void_pending(state, "not executed: an earlier action in this plan failed")
+    if state.cancelled:
+        return _finish(state, TaskStatus.CANCELLED, f"cancelled: {state.cancel_reason}")
+    state = replace(state, status=TaskStatus.NEEDS_ATTENTION)
+    text = f"action {i} ({state.plan[i].tool}) failed: {event.reason}"
+    return state, (Notify(_UNASSIGNED, "needs_attention", text),)
+
+
+def _on_action_stale(state: TaskState, event: ActionStale, cfg: KernelConfig) -> Result:
+    effect = _execute_for(state, event.key)
+    if effect is None:
+        return state, ()
+    state = _drop_key(state, event.key)
+    state = _set_action(state, effect.index, ActionState.PENDING)
+    state = _void_pending(
+        state,
+        lambda a: (
+            f"target {a.target_ref} changed (now {event.current_version}); "
+            "read it again and propose again"
+        ),
+    )
+    if state.cancelled:
+        return _finish(state, TaskStatus.CANCELLED, f"cancelled: {state.cancel_reason}")
+    return _resume(state, cfg)
+
+
+def _on_cancelled(state: TaskState, event: Cancelled) -> Result:
+    if state.cancelled:
+        return state, ()
+    state = replace(state, cancelled=True, cancel_reason=event.reason)
+    summary = f"cancelled: {event.reason}"
+    if state.status is TaskStatus.AWAITING_APPROVAL:
+        state = _drop_effects(state, lambda e: isinstance(e, RequestApproval))
+        state = _void_pending(state, "cancelled before execution")
+        return _finish(state, TaskStatus.CANCELLED, summary)
+    if state.status is TaskStatus.EXECUTING:
+        state = _drop_effects(
+            state,
+            lambda e: (
+                isinstance(e, ExecuteAction) and state.action_states[e.index] is ActionState.PENDING
+            ),
+        )
+        state = _void_pending(state, "cancelled before execution")
+        if any(a in (ActionState.DISPATCHED, ActionState.UNKNOWN) for a in state.action_states):
+            return state, ()
+        return _finish(state, TaskStatus.CANCELLED, summary)
+    state = _drop_effects(state, lambda e: isinstance(e, CallModel | CallTool | PrepareActions))
+    return _finish(state, TaskStatus.CANCELLED, summary)
+
+
+def _advance(state: TaskState, at: int, cfg: KernelConfig) -> Result:
+    """Move a plan forward after an action resolved: execute, re-approve, or return to the model."""
+    if state.cancelled:
+        state = _void_pending(state, "cancelled before execution")
+        return _finish(state, TaskStatus.CANCELLED, f"cancelled: {state.cancel_reason}")
+    index = next((i for i, a in enumerate(state.action_states) if a is ActionState.PENDING), None)
+    if index is None:
+        return _resume(state, cfg)
+    if state.approval_expires_at is not None and at > state.approval_expires_at:
+        remainder = tuple(
+            a
+            for a, st in zip(state.plan, state.action_states, strict=True)
+            if st is ActionState.PENDING
+        )
+        digest = cfg.plan_hasher(cfg.binding_key, remainder)
+        state = replace(
+            state,
+            plan=remainder,
+            plan_hash=digest,
+            action_states=(ActionState.PENDING,) * len(remainder),
+            approval_id=None,
+            approval_expires_at=None,
+            status=TaskStatus.AWAITING_APPROVAL,
+        )
+        return state, (RequestApproval(_UNASSIGNED, remainder, digest),)
+    assert state.plan_hash is not None
+    assert state.approval_id is not None
+    execute = ExecuteAction(
+        _UNASSIGNED,
+        idempotency_key(state.task_id, state.plan_hash, index),
+        index,
+        state.plan[index],
+        state.plan_hash,
+        state.approval_id,
+    )
+    return state, (execute,)
+
+
+def _resume(state: TaskState, cfg: KernelConfig) -> Result:
+    state = replace(state, status=TaskStatus.RUNNING)
+    if state.pending:
+        return state, ()
+    return _next_model_call(state, cfg)
+
+
+def _same_calls(expected: Sequence[ToolCall | Action], got: Sequence[Action]) -> bool:
+    return len(expected) == len(got) and all(
+        e.call_id == g.call_id and e.tool == g.tool for e, g in zip(expected, got, strict=True)
+    )
+
+
+def _set_action(state: TaskState, index: int, value: ActionState) -> TaskState:
+    states = list(state.action_states)
+    states[index] = value
+    return replace(state, action_states=tuple(states))
+
+
+def _resolve_call(state: TaskState, index: int, content: str) -> TaskState:
+    call_id = state.plan[index].call_id
+    state = _with_tool_message(state, call_id, content, True)
+    return replace(state, pending=tuple(p for p in state.pending if p != call_id))
+
+
+def _void_pending(state: TaskState, message: str | Callable[[Action], str]) -> TaskState:
+    for i, st in enumerate(state.action_states):
+        if st is ActionState.PENDING:
+            text = message if isinstance(message, str) else message(state.plan[i])
+            state = _set_action(state, i, ActionState.VOID)
+            state = _resolve_call(state, i, text)
+    return state
+
+
+def _execute_for(state: TaskState, key: str) -> ExecuteAction | None:
+    for e in state.outstanding.values():
+        if isinstance(e, ExecuteAction) and e.key == key:
+            return e
+    return None
+
+
+def _index_of_key(state: TaskState, key: str) -> int | None:
+    for e in state.outstanding.values():
+        if isinstance(e, ExecuteAction | Reconcile) and e.key == key:
+            return e.index
+    return None
+
+
+def _drop_key(state: TaskState, key: str) -> TaskState:
+    prefix = f"reconcile:{key}:"
+    return _drop_effects(
+        state,
+        lambda e: (
+            (isinstance(e, ExecuteAction | Reconcile) and e.key == key)
+            or (isinstance(e, SetTimer) and e.timer_id.startswith(prefix))
+        ),
+    )
+
+
+def _drop_effects(state: TaskState, matches: Callable[[Effect], bool]) -> TaskState:
+    kept = {k: v for k, v in state.outstanding.items() if not matches(v)}
+    return replace(state, outstanding=kept)
 
 
 def _on_effect_done(state: TaskState, event: EffectDone) -> Result:
