@@ -160,3 +160,30 @@ class StoreContract(ABC):
         assert second.epoch == 2
         with pytest.raises(StaleEpoch):
             store.append("t1", [_timer("x")], expected_version=1, epoch=first.epoch)
+
+    def test_append_without_lease_rejected(self) -> None:
+        store = self.make_store()
+        store.create_task(_submitted())
+        with pytest.raises(StaleEpoch):
+            store.append("t1", [_timer("a")], expected_version=1, epoch=0)
+        assert len(store.read("t1")) == 1
+
+    def test_append_after_release_rejected(self) -> None:
+        store = self.make_store()
+        store.create_task(_submitted())
+        lease = store.acquire_lease("t1", "w1", now_ms=0, ttl_ms=100)
+        assert lease is not None
+        store.release_lease(lease)
+        with pytest.raises(StaleEpoch):
+            store.append("t1", [_timer("a")], expected_version=1, epoch=lease.epoch)
+        assert len(store.read("t1")) == 1
+
+    def test_expired_lease_holder_can_append_until_takeover(self) -> None:
+        store = self.make_store()
+        store.create_task(_submitted())
+        lease = store.acquire_lease("t1", "w1", now_ms=0, ttl_ms=100)
+        assert lease is not None
+        assert store.append("t1", [_timer("a")], expected_version=1, epoch=lease.epoch) == 2
+        assert store.acquire_lease("t1", "w2", now_ms=500, ttl_ms=100) is not None
+        with pytest.raises(StaleEpoch):
+            store.append("t1", [_timer("b")], expected_version=2, epoch=lease.epoch)

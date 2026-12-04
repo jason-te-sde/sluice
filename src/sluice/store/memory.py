@@ -78,7 +78,7 @@ class MemoryStore:
     ) -> list[StoredEvent]:
         with self._lock:
             task = self._task(task_id)
-            if fenced and epoch != task.epoch:
+            if fenced and (task.lease is None or task.lease.epoch != epoch):
                 raise StaleEpoch(task_id, epoch, task.epoch)
             version = len(task.events)
             if expected_version != version:
