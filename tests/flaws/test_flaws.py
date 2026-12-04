@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from typing import Any
 
 import pytest
 
@@ -20,6 +21,9 @@ EXPECTED = {
     "trust_search_index": {"R1"},
 }
 
+# Cancels are rare at the default rate, so ignore_cancel needs a cancel-heavy profile.
+PROFILE: dict[str, dict[str, Any]] = {"ignore_cancel": {"p_cancel": 0.04}}
+
 
 def test_every_flaw_has_an_expectation() -> None:
     assert set(ALL) == set(EXPECTED)
@@ -29,7 +33,7 @@ def test_every_flaw_has_an_expectation() -> None:
 def test_flaw_turns_suite_red(name: str) -> None:
     n = int(os.environ.get("SLUICE_FLAW_SEEDS", "200"))
     for seed in range(n):
-        r = run_seed(SimConfig(seed=seed), ALL[name]())
+        r = run_seed(SimConfig(seed=seed, **PROFILE.get(name, {})), ALL[name]())
         if any(v.code in EXPECTED[name] for v in r.violations):
             return
     pytest.fail(f"{name}: no seed in 0..{n - 1} produced {sorted(EXPECTED[name])}")
