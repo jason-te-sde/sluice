@@ -1,0 +1,48 @@
+"""Seed sweep: the real components hold R1-R8 under every injected fault."""
+
+from __future__ import annotations
+
+import os
+from collections import Counter
+
+import pytest
+
+from sluice.core.model import TaskStatus
+from sluice.testkit.sim import SimConfig, run_seed
+
+
+@pytest.mark.soak
+def test_soak_seeds_hold_all_invariants() -> None:
+    n = int(os.environ.get("SLUICE_SOAK_SEEDS", "50"))
+    results = [run_seed(SimConfig(seed=s)) for s in range(n)]
+    bad = [(r.seed, r.violations[0]) for r in results if r.violations]
+    assert not bad, f"first failing seed {bad[0][0]}: {bad[0][1]}"
+
+
+@pytest.mark.soak
+def test_soak_exercises_the_hard_paths() -> None:
+    results = [run_seed(SimConfig(seed=s)) for s in range(50)]
+    fired: Counter[str] = sum((r.faults_fired for r in results), Counter())
+    for fault in (
+        "crash",
+        "pause_takeover",
+        "timeout_after_commit",
+        "timeout_before_commit",
+        "refuse",
+        "bump",
+        "replay_approval",
+        "late_approval",
+        "cancel",
+        "index_lag",
+    ):
+        assert fired[fault] > 0, fault
+    statuses = {r.final_status for r in results}
+    assert {TaskStatus.DONE, TaskStatus.NEEDS_ATTENTION, TaskStatus.CANCELLED} <= statuses
+
+
+def test_same_seed_same_result() -> None:
+    first = run_seed(SimConfig(seed=11))
+    again = run_seed(SimConfig(seed=11))
+    assert first == again
+    assert len(first.events) > 5
+    assert first != run_seed(SimConfig(seed=12))

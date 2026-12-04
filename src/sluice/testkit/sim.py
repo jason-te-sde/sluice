@@ -1,0 +1,468 @@
+"""A seeded, deterministic fault-injection simulator.
+
+It drives the real kernel, worker, store and approvals against a mock target system
+and checks invariants R1-R8 after every append. One ``random.Random(seed)`` drives
+every choice and a virtual clock stands in for time, so a seed replays exactly.
+
+Fault model (the at-most-once boundary assumptions of the design):
+
+- A worker pauses or dies only at its named hook points.
+- A pause always outlasts the paused worker's lease, so another worker takes over.
+- The target applies a write only while the worker's ``execute`` call runs.
+"""
+
+from __future__ import annotations
+
+import random
+from collections import Counter
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
+
+from sluice.approvals.decide import ApprovalMismatch, decide
+from sluice.approvals.records import MemoryApprovals
+from sluice.core.canon import plan_hash
+from sluice.core.config import KernelConfig
+from sluice.core.effects import Effect, Finish, Notify, RequestApproval, SetTimer
+from sluice.core.events import ApprovalDecided, Cancelled, Submitted
+from sluice.core.model import TERMINAL, Action, Decision, TaskStatus
+from sluice.core.state import TaskState
+from sluice.core.step import fold
+from sluice.store.base import StoredEvent
+from sluice.store.memory import MemoryStore
+from sluice.testkit.invariants import ApproverDecision, FoldFn, Violation, check
+from sluice.testkit.mockext import Commit, ExecFault, MockExternal
+from sluice.testkit.reactive import ReactiveModel
+from sluice.tools import ToolRegistry
+from sluice.worker.pump import Worker
+
+TASK_ID = "sim-task"
+REFS = ("a", "b", "c")
+BINDING_KEY = b"sluice-simulator-binding-key"
+START_MS = 1_000_000
+APPROVAL_TTL_MS = 60_000
+ROUND_MS = (1, 50)
+IDLE_ROUNDS = 50
+TAKEOVER_EFFECTS = 5
+FAULTS = (
+    "crash",
+    "pause_takeover",
+    "timeout_after_commit",
+    "timeout_before_commit",
+    "refuse",
+    "bump",
+    "replay_approval",
+    "late_approval",
+    "cancel",
+    "index_lag",
+)
+
+
+class SimulatedCrash(BaseException):
+    """A worker process died at a hook point.
+
+    Derives from BaseException so that no ``except Exception`` in the code under
+    test can survive it, just as no handler survives SIGKILL.
+    """
+
+
+class _Halt(BaseException):
+    """An invariant broke; unwinds whatever is running so the run stops there."""
+
+
+@dataclass(frozen=True, slots=True)
+class SimConfig:
+    """Parameters of one simulated run.
+
+    Attributes:
+        seed: Seed of the run's only random source.
+        max_events: Stop once the log is this long.
+        p_crash: Chance that a worker dies at a hook point.
+        p_pause_takeover: Chance that a worker pauses past its lease at a hook point
+            while a second worker takes over.
+        p_timeout_before: Chance that a write times out before reaching the target.
+        p_timeout_after: Chance that a write times out after the target applied it.
+        p_refuse: Chance that the target refuses a write.
+        p_bump: Chance per round that someone else edits an object.
+        p_reject: Chance that the approver rejects a plan.
+        p_modify: Chance that the approver edits a plan before approving it.
+        p_replay_approval: Chance per round that an earlier approval is delivered again.
+        p_late_approval: Chance that an approval reaches the log after it expired.
+        p_cancel: Chance per round that the task is cancelled.
+        index_lag_ms: How long a created object stays invisible to search.
+        lease_ttl_ms: Worker lease lifetime.
+        execute_timeout_ms: Timeout of one external write.
+    """
+
+    seed: int
+    max_events: int = 2_000
+    p_crash: float = 0.04
+    p_pause_takeover: float = 0.03
+    p_timeout_before: float = 0.05
+    p_timeout_after: float = 0.06
+    p_refuse: float = 0.02
+    p_bump: float = 0.03
+    p_reject: float = 0.15
+    p_modify: float = 0.10
+    p_replay_approval: float = 0.08
+    p_late_approval: float = 0.05
+    p_cancel: float = 0.01
+    index_lag_ms: int = 1_500
+    lease_ttl_ms: int = 15_000
+    execute_timeout_ms: int = 1_000
+
+
+@dataclass(frozen=True, slots=True)
+class Components:
+    """The components under test; deliberately flawed variants replace one of them."""
+
+    fold_fn: FoldFn = fold
+    store_factory: Callable[[], MemoryStore] = MemoryStore
+    worker_cls: type[Worker] = Worker
+    plan_hasher: Callable[[bytes, Sequence[Action]], str] = plan_hash
+    external_cls: type[MockExternal] = MockExternal
+
+
+@dataclass(frozen=True, slots=True)
+class SimResult:
+    """Outcome of one simulated run.
+
+    Attributes:
+        seed: The run's seed.
+        violations: Invariants broken at the first failing check; empty if none.
+        final_status: Task status when the run stopped.
+        events: The task's log.
+        commits: Every write the target applied.
+        reconciles: Reconcile calls the target served.
+        faults_fired: How often each fault was injected.
+    """
+
+    seed: int
+    violations: tuple[Violation, ...]
+    final_status: TaskStatus
+    events: tuple[StoredEvent, ...]
+    commits: tuple[Commit, ...]
+    reconciles: int
+    faults_fired: Counter[str]
+
+
+DEFAULT_COMPONENTS = Components()
+
+
+class VirtualClock:
+    """Simulated time in epoch milliseconds; it only moves forward."""
+
+    def __init__(self, now: int) -> None:
+        """Start the clock at ``now``."""
+        self.now = now
+
+    def now_ms(self) -> int:
+        """Return the current simulated time."""
+        return self.now
+
+    def advance_to(self, at: int) -> None:
+        """Move the clock forward to ``at``; earlier times are ignored."""
+        self.now = max(self.now, at)
+
+
+class _Inbox:
+    """Approval and notification sink: remembers which approval requests arrived."""
+
+    def __init__(self) -> None:
+        self.delivered: set[str] = set()
+
+    def request(self, task_id: str, effect: RequestApproval) -> None:
+        self.delivered.add(effect.effect_id)
+
+    def notify(self, task_id: str, effect: Notify | Finish) -> None:
+        pass
+
+
+class _Run:
+    """One seeded run; see ``run_seed``."""
+
+    def __init__(self, cfg: SimConfig, components: Components) -> None:
+        self.cfg = cfg
+        self.parts = components
+        self.rng = random.Random(cfg.seed)
+        self.clock = VirtualClock(START_MS)
+        self.kernel = KernelConfig(
+            binding_key=BINDING_KEY,
+            execute_timeout_ms=cfg.execute_timeout_ms,
+            plan_hasher=components.plan_hasher,
+        )
+        self.store = components.store_factory()
+        self.external = components.external_cls(self.clock, index_lag_ms=cfg.index_lag_ms)
+        self.external.next_fault = self._next_fault
+        self.tools = ToolRegistry()
+        for t in self.external.tools():
+            self.tools.register(t)
+        self.approvals = MemoryApprovals()
+        self.inbox = _Inbox()
+        self.model = ReactiveModel(self.rng, REFS)
+        self.faults: Counter[str] = Counter(dict.fromkeys(FAULTS, 0))
+        self.approver_log: list[ApproverDecision] = []
+        self.emitted: list[tuple[int, Effect]] = []
+        self.unchecked: dict[int, TaskState] = {}
+        self.state = TaskState.initial(TASK_ID)
+        self.violations: tuple[Violation, ...] = ()
+        self.spawned = 0
+        self.nested = False
+        self.store.on_append = self._on_append
+        self.current = self._worker()
+
+    # --- observation -------------------------------------------------------------
+
+    def _log(self) -> list[StoredEvent]:
+        return self.store.read(TASK_ID)
+
+    def _on_append(self, task_id: str, stored: list[StoredEvent]) -> None:
+        log = self._log()
+        new = self.parts.fold_fn(task_id, [se.event for se in log], self.kernel)
+        self.emitted.extend(
+            (new.version, e)
+            for eid, e in new.outstanding.items()
+            if eid not in self.state.outstanding
+        )
+        self.state = new
+        self._check(log)
+
+    def _record(self, worker: Worker) -> None:
+        self.unchecked[worker.last_state.version] = worker.last_state
+        self._check(self._log())
+
+    def _check(self, log: list[StoredEvent]) -> None:
+        found = check(
+            log=log,
+            commits=self.external.commits,
+            registry=self.approvals,
+            approver_log=self.approver_log,
+            emitted=self.emitted,
+            online=self.unchecked,
+            cfg=self.kernel,
+            fold_fn=self.parts.fold_fn,
+        )
+        self.unchecked = {}
+        if found:
+            self.violations = tuple(found)
+            raise _Halt
+
+    # --- actors --------------------------------------------------------------------
+
+    def _next_fault(self) -> ExecFault:
+        roll = self.rng.random()
+        for fault, p in (
+            (ExecFault.TIMEOUT_BEFORE_COMMIT, self.cfg.p_timeout_before),
+            (ExecFault.TIMEOUT_AFTER_COMMIT, self.cfg.p_timeout_after),
+            (ExecFault.REFUSE, self.cfg.p_refuse),
+        ):
+            if roll < p:
+                self.faults[fault.value] += 1
+                return fault
+            roll -= p
+        return ExecFault.NONE
+
+    def _past_lease(self) -> None:
+        lease = self.store.lease(TASK_ID)
+        if lease is not None:
+            self.clock.advance_to(lease.expires_at + self.rng.randint(1, 1_000))
+
+    def _worker(self) -> Worker:
+        self.spawned += 1
+        return self.parts.worker_cls(
+            worker_id=f"w{self.spawned}",
+            store=self.store,
+            cfg=self.kernel,
+            model=self.model,
+            tools=self.tools,
+            approvals=self.approvals,
+            authorize=lambda approver, action: True,
+            approval_sink=self.inbox,
+            notify_sink=self.inbox,
+            clock=self.clock,
+            lease_ttl_ms=self.cfg.lease_ttl_ms,
+            hook=self._hook,
+            fold_fn=self.parts.fold_fn,
+        )
+
+    def _hook(self, point: str, worker: Worker) -> None:
+        if self.rng.random() < self.cfg.p_crash:
+            self.faults["crash"] += 1
+            raise SimulatedCrash(point)
+        if not self.nested and self.rng.random() < self.cfg.p_pause_takeover:
+            self.faults["pause_takeover"] += 1
+            self._takeover()
+
+    def _takeover(self) -> None:
+        """The paused worker's lease runs out; a second worker takes the task over."""
+        self._past_lease()
+        other = self._worker()
+        self.nested = True
+        try:
+            other.run(TASK_ID, max_effects=TAKEOVER_EFFECTS)
+        except SimulatedCrash:
+            self._past_lease()
+        finally:
+            self.nested = False
+        self._record(other)
+
+    def _due_timer(self) -> bool:
+        pending = list(self.state.outstanding.values())
+        now = self.clock.now_ms()
+        if not pending or not all(isinstance(e, SetTimer) and e.fire_at > now for e in pending):
+            return False
+        self.clock.advance_to(min(e.fire_at for e in pending if isinstance(e, SetTimer)))
+        return True
+
+    def _edit(self, plan: tuple[Action, ...]) -> tuple[Action, ...]:
+        i = self.rng.randrange(len(plan))
+        action = plan[i]
+        name = "value" if action.tool == "set_field" else "title"
+        edited = replace(action, args={**action.args, name: f"{action.args[name]} (edited)"})
+        return (*plan[:i], edited, *plan[i + 1 :])
+
+    def _approver(self) -> bool:
+        state = self.state
+        if state.status is not TaskStatus.AWAITING_APPROVAL or state.plan_hash is None:
+            return False
+        if not any(
+            isinstance(e, RequestApproval) and eid in self.inbox.delivered
+            for eid, e in state.outstanding.items()
+        ):
+            return False
+        cfg = self.cfg
+        roll = self.rng.random()
+        decision, approved, decided_at = Decision.APPROVE, state.plan, self.clock.now_ms()
+        modified: tuple[Action, ...] | None = None
+        if roll < cfg.p_reject:
+            decision = Decision.REJECT
+        elif roll < cfg.p_reject + cfg.p_modify:
+            modified = approved = self._edit(state.plan)
+        elif roll < cfg.p_reject + cfg.p_modify + cfg.p_late_approval:
+            self.faults["late_approval"] += 1
+            self.clock.advance_to(decided_at + APPROVAL_TTL_MS + self.rng.randint(1, 10_000))
+        try:
+            event = decide(
+                store=self.store,
+                registry=self.approvals,
+                cfg=self.kernel,
+                task_id=TASK_ID,
+                plan_hash=state.plan_hash,
+                approver="approver",
+                decision=decision,
+                now_ms=decided_at,
+                ttl_ms=APPROVAL_TTL_MS,
+                reason="" if decision is Decision.APPROVE else "not this one",
+                modified=modified,
+            )
+        except ApprovalMismatch:
+            return False
+        self.approver_log.append(
+            ApproverDecision(event.approval_id, state.plan_hash, approved, decision)
+        )
+        return True
+
+    def _chaos(self) -> bool:
+        cfg, rng = self.cfg, self.rng
+        if rng.random() < cfg.p_bump:
+            self.faults["bump"] += 1
+            self.external.bump(rng.choice(REFS))
+            return True
+        if rng.random() < cfg.p_cancel:
+            self.faults["cancel"] += 1
+            n = self.faults["cancel"]
+            cancel = Cancelled(f"cancel-{n}", self.clock.now_ms(), "cancelled by the simulator")
+            self.store.append_external(TASK_ID, cancel, expected_version=len(self._log()))
+            return True
+        if rng.random() < cfg.p_replay_approval:
+            log = self._log()
+            approvals = [
+                se.event
+                for se in log
+                if isinstance(se.event, ApprovalDecided) and se.event.decision is Decision.APPROVE
+            ]
+            if approvals:
+                self.faults["replay_approval"] += 1
+                old = rng.choice(approvals)
+                copy = replace(
+                    old, event_id=f"{old.event_id}/replay-{self.faults['replay_approval']}"
+                )
+                self.store.append_external(TASK_ID, copy, expected_version=len(log))
+                return True
+        return False
+
+    def _work(self) -> bool:
+        before, delivered = len(self._log()), len(self.inbox.delivered)
+        worker = self.current
+        try:
+            worker.run(TASK_ID, max_effects=1)
+        except SimulatedCrash:
+            self._past_lease()
+            self.current = self._worker()
+            self._record(worker)
+            return True
+        self._record(worker)
+        return len(self._log()) > before or len(self.inbox.delivered) > delivered
+
+    # --- driver --------------------------------------------------------------------
+
+    def _quiescent(self) -> bool:
+        status = self.state.status
+        return (
+            status in TERMINAL
+            or status is TaskStatus.NEEDS_ATTENTION
+            or self.state.version >= self.cfg.max_events
+        )
+
+    def _round(self) -> bool:
+        lo, hi = ROUND_MS
+        self.clock.advance_to(self.clock.now_ms() + self.rng.randint(lo, hi))
+        return self._due_timer() or self._approver() or self._chaos() or self._work()
+
+    def run(self) -> SimResult:
+        try:
+            self.store.create_task(
+                Submitted(
+                    "submitted",
+                    self.clock.now_ms(),
+                    TASK_ID,
+                    "keep the tracker tidy",
+                    "sim-model",
+                    self.tools.specs(),
+                )
+            )
+            idle = 0
+            while not self._quiescent() and idle < IDLE_ROUNDS:
+                idle = 0 if self._round() else idle + 1
+        except _Halt:
+            pass
+        self.faults["index_lag"] = self.external.index_lag_hits
+        return SimResult(
+            seed=self.cfg.seed,
+            violations=self.violations,
+            final_status=self.state.status,
+            events=tuple(self._log()),
+            commits=tuple(self.external.commits),
+            reconciles=self.external.reconciles,
+            faults_fired=self.faults,
+        )
+
+
+def run_seed(cfg: SimConfig, components: Components = DEFAULT_COMPONENTS) -> SimResult:
+    """Run one seeded simulation and return what happened.
+
+    Each round takes the first applicable of: advancing the clock to a due timer; an
+    approver decision (approve, reject, edit, or a late approval); a chaos action (a
+    concurrent edit, a cancel, or a re-delivered old approval); otherwise one effect
+    of the current worker. Workers crash or pause past their lease at hook points.
+    Invariants are checked after every append and after every worker step; the run
+    stops at the first violation, at a terminal or needs-attention status, at
+    ``max_events``, or after 50 rounds in which nothing could act.
+
+    Args:
+        cfg: Seed and fault rates.
+        components: The components under test.
+
+    Returns:
+        The run's result.
+    """
+    return _Run(cfg, components).run()
