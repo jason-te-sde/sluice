@@ -66,6 +66,9 @@ from sluice.tools import (
 from sluice.worker.ports import ApprovalSink, Clock, Hook, NotifySink
 
 LEASE_MARGIN_MS = 1_000
+"""Slack around every external write. Before dispatch the lease must have
+``execute_timeout_ms + LEASE_MARGIN_MS`` left; the call must start within this long of its
+dispatch marker; and ``Absent`` is trusted only this long after the call's timeout."""
 MAX_CONFLICT_RETRIES = 10
 
 
@@ -197,8 +200,8 @@ class Worker:
 
     def _emit(
         self, state: TaskState, eid: str, cls: type[Any], /, *, retry: bool = True, **fields: Any
-    ) -> bool:
-        """Append one event; return whether it is now in the log.
+    ) -> Event | None:
+        """Append one event; return it once it is in the log, or None.
 
         On a version conflict the log is re-folded. If the effect is gone, or `retry`
         is off, give up; otherwise the same result is appended at the new version.
@@ -206,7 +209,9 @@ class Worker:
         epoch = self._held().epoch
         current = state
         for _ in range(MAX_CONFLICT_RETRIES):
-            event = cls(event_id=f"{eid}/{cls.__name__}/{epoch}", at=self._clock.now_ms(), **fields)
+            event: Event = cls(
+                event_id=f"{eid}/{cls.__name__}/{epoch}", at=self._clock.now_ms(), **fields
+            )
             self._fire("before_append")
             try:
                 self._store.append(
@@ -217,12 +222,12 @@ class Worker:
             except VersionConflict:
                 current = self._refold(state.task_id)
                 if eid not in current.outstanding or not retry:
-                    return False
+                    return None
                 continue
             self._refold(state.task_id)
             self._fire("after_append")
-            return True
-        return False
+            return event
+        return None
 
     def _span_spec(self, state: TaskState, effect: Effect) -> tuple[str, dict[str, Attribute]]:
         attrs: dict[str, Attribute] = {
@@ -383,11 +388,14 @@ class Worker:
             self._outcome(span, "lease_too_short")
             return True
         self._fire("before_dispatch")
-        if not self._emit(state, eid, ActionDispatched, retry=False, key=effect.key):
+        marker = self._emit(state, eid, ActionDispatched, retry=False, key=effect.key)
+        if marker is None:
             return False
         self._fire("after_dispatch")
-        if self._clock.now_ms() >= self._held().expires_at:
-            self._outcome(span, "lease_expired")
+        if not self._may_call(marker.at):
+            # The action stays DISPATCHED: the next pass records it as unknown and
+            # reconciles it, so a call that starts too late is never made at all.
+            self._outcome(span, "dispatch_window_missed")
             return True
         cls: type[Any]
         fields: dict[str, Any]
@@ -408,6 +416,19 @@ class Worker:
         self._emit(self.last_state, eid, cls, key=effect.key, **fields)
         return False
 
+    def _may_call(self, dispatched_at: int) -> bool:
+        """Whether the external call may still start after the marker written at ``dispatched_at``.
+
+        ``Absent`` is trusted from ``dispatched_at + execute_timeout_ms + LEASE_MARGIN_MS``,
+        so the call must start within ``LEASE_MARGIN_MS`` of the marker, and the lease
+        must outlast the call's whole timeout.
+        """
+        now = self._clock.now_ms()
+        return (
+            now - dispatched_at <= LEASE_MARGIN_MS
+            and now + self._cfg.execute_timeout_ms <= self._held().expires_at
+        )
+
     def _outcome(self, span: Span | None, outcome: str) -> None:
         set_attribute(span, "sluice.outcome", outcome)
         if outcome != "committed":
@@ -426,7 +447,7 @@ class Worker:
             if isinstance(found, Committed):
                 outcome, result_text = Outcome.COMMITTED, found.result
             elif isinstance(found, Absent) and now >= effect.dispatched_at + (
-                self._cfg.execute_timeout_ms
+                self._cfg.execute_timeout_ms + LEASE_MARGIN_MS
             ):
                 outcome = Outcome.ABSENT
             else:

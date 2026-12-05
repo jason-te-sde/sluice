@@ -19,11 +19,11 @@ from sluice.core.events import (
     TimerFired,
     ToolReturned,
 )
-from sluice.core.model import Decision, Level, Outcome, TaskStatus, ToolCall, ToolSpec
+from sluice.core.model import ActionState, Decision, Level, Outcome, TaskStatus, ToolCall, ToolSpec
 from sluice.core.step import fold
 from sluice.models.base import ModelError
 from sluice.models.scripted import ScriptedModel
-from sluice.worker.pump import Worker
+from sluice.worker.pump import LEASE_MARGIN_MS, Worker
 from tests.unit.fakes import TASK, World, reply
 
 READ = ToolCall("c1", "search", {"query": "x"})
@@ -335,3 +335,59 @@ def test_reconcile_receives_time_since_dispatch() -> None:
     world.clock.now = 20_000
     worker.run(TASK)
     assert world.target.reconcile_since == [0, 20_000]
+
+
+def test_pause_after_the_marker_longer_than_the_margin_skips_the_call() -> None:
+    world = World()
+    model = ScriptedModel([reply(calls=[WRITE]), reply("written")])
+    to_approval(world, model)
+    approve(world)
+
+    def pause(point: str, worker: Worker) -> None:
+        if point == "after_dispatch":
+            world.clock.now += LEASE_MARGIN_MS + 1
+
+    state = world.worker(model, worker_id="w2", hook=pause).run(TASK)
+    assert world.target.commits == []
+    assert isinstance(world.events()[-1], ActionDispatched)
+    assert state.action_states == (ActionState.DISPATCHED,)
+    assert world.store.lease(TASK) is None
+    (dispatched,) = [e for e in world.events() if isinstance(e, ActionDispatched)]
+    world.clock.now = dispatched.at + world.cfg.execute_timeout_ms + LEASE_MARGIN_MS
+    state = world.worker(model, worker_id="w3").run(TASK)
+    assert state.status is TaskStatus.DONE
+    assert len(world.target.commits) == 1
+
+
+def test_marker_leaving_less_lease_than_the_timeout_skips_the_call() -> None:
+    world = World()
+    model = ScriptedModel([reply(calls=[WRITE]), reply("written")])
+    to_approval(world, model)
+    approve(world)
+    ttl = 30_000
+
+    def pause(point: str, worker: Worker) -> None:
+        if point == "before_dispatch":
+            world.clock.now += ttl - world.cfg.execute_timeout_ms + 1
+
+    state = world.worker(model, worker_id="w2", lease_ttl_ms=ttl, hook=pause).run(TASK)
+    assert world.target.commits == []
+    assert isinstance(world.events()[-1], ActionDispatched)
+    assert state.action_states == (ActionState.DISPATCHED,)
+
+
+def test_absent_is_trusted_only_after_the_timeout_plus_the_margin() -> None:
+    world = World()
+    worker = park_unknown(world)
+    timeout = world.cfg.execute_timeout_ms
+    world.clock.now = timeout
+    worker.run(TASK)
+    outcomes = [e.outcome for e in world.events() if isinstance(e, ReconcileResolved)]
+    assert outcomes == [Outcome.STILL_UNKNOWN, Outcome.STILL_UNKNOWN]
+    assert world.target.commits == []
+    world.clock.now = timeout + LEASE_MARGIN_MS + 2_000
+    state = worker.run(TASK)
+    outcomes = [e.outcome for e in world.events() if isinstance(e, ReconcileResolved)]
+    assert outcomes[-1] is Outcome.ABSENT
+    assert state.status is TaskStatus.DONE
+    assert len(world.target.commits) == 1

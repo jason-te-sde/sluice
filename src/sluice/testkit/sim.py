@@ -13,8 +13,10 @@ Fault model (the at-most-once boundary assumptions of the design):
   (after the dispatch marker) stays within it: the clock moves 1 to
   ``lease_ttl_ms - 1`` ms and the same worker carries on.
 - A write that times out may still be in flight and land up to
-  ``execute_timeout_ms - 1`` after it was sent; this is what makes the worker's rule
-  "trust ABSENT only once ``dispatched_at + execute_timeout_ms`` has passed" observable.
+  ``execute_timeout_ms - 1`` after it was sent. Together with the pause within the
+  lease, this is what makes the worker's two window rules observable: the call starts
+  within ``LEASE_MARGIN_MS`` of its dispatch marker, and ABSENT is trusted only once
+  ``dispatched_at + execute_timeout_ms + LEASE_MARGIN_MS`` has passed.
 - The lease is never shorter than ``execute_timeout_ms + 1_000``, so the worker's
   pre-dispatch lease-margin check never trips here; it is covered only by the unit
   test ``test_short_lease_blocks_dispatch``.
@@ -127,7 +129,9 @@ class SimConfig:
         p_late_approval: Chance that an approval reaches the log after it expired.
         p_cancel: Chance per round that the task is cancelled.
         p_repeat_plan: Chance that a write turn repeats an earlier write batch byte-identically.
-        index_lag_ms: How long a created object stays invisible to search.
+        index_lag_ms: How long a created object stays invisible to search. It is longer
+            than the worker's ABSENT window (``execute_timeout_ms + LEASE_MARGIN_MS``), so
+            trusting a search miss during the lag is observable.
         lease_ttl_ms: Worker lease lifetime.
         execute_timeout_ms: Timeout of one external write.
         max_steps: The kernel's model-call budget.
@@ -152,7 +156,7 @@ class SimConfig:
     p_late_approval: float = 0.05
     p_cancel: float = 0.01
     p_repeat_plan: float = 0.15
-    index_lag_ms: int = 1_500
+    index_lag_ms: int = 4_000
     lease_ttl_ms: int = 15_000
     execute_timeout_ms: int = 1_000
     max_steps: int = 32

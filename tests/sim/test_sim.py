@@ -12,7 +12,7 @@ from sluice.store.base import StoredEvent
 from sluice.store.memory import MemoryStore
 from sluice.testkit.mockext import MockExternal
 from sluice.testkit.sim import Components, SimConfig, SimResult, run_seed
-from sluice.worker.pump import Worker
+from sluice.worker.pump import LEASE_MARGIN_MS, Worker
 
 FAULTS = {
     "repeat_plan",
@@ -125,7 +125,9 @@ class HastyWorker(Worker):
     """Trusts an absent reconcile result immediately, ignoring the execute window."""
 
     def __init__(self, **kwargs: Any) -> None:
-        kwargs["cfg"] = replace(kwargs["cfg"], execute_timeout_ms=0)
+        # ABSENT is trusted from dispatched_at + execute_timeout_ms + LEASE_MARGIN_MS, so a
+        # timeout of minus the margin trusts it from the moment of dispatch.
+        kwargs["cfg"] = replace(kwargs["cfg"], execute_timeout_ms=-LEASE_MARGIN_MS)
         super().__init__(**kwargs)
 
 
