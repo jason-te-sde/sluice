@@ -1,0 +1,96 @@
+# Threat model
+
+This is what sluice protects, from whom, and where the protection stops. The limits are listed at the end and are part of the design, not footnotes.
+
+## Assets
+
+- **The target systems.** The thing a write changes. The main asset: an unapproved, altered, repeated or lost write is the failure sluice exists to prevent.
+- **The event log.** The record of what was proposed, approved, dispatched and committed. It must read back byte for byte, because plan hashes are recomputed from it.
+- **The approval records.** What a human approved, kept outside the event log for the execution-time check.
+- **The HMAC binding key.**
+- **Model and tool credentials.** They come from environment variables or the product layer and never reach logs, spans, reprs or error messages. `KernelConfig.binding_key` is excluded from its repr.
+
+## Actors
+
+| Actor | Trust |
+| --- | --- |
+| Human approver | Trusted to judge the card. Authorized per tool by a callback the product layer supplies. |
+| Operator | Trusted. Holds the key, the database and the target credentials. |
+| Worker process | Trusted to run the code, but not trusted to stay alive or to stay the owner: it may crash, stall, or lose its lease and keep running. |
+| Model | Untrusted. It proposes. |
+| Tool output, MCP servers, retrieved documents | Untrusted data. |
+| Target system | Trusted to apply a write it acknowledged, but it may time out, answer late, lag in its search index and ignore fencing tokens. |
+
+## Trust boundaries
+
+1. **Model to kernel.** A model reply is parsed into tool calls. An unknown tool, schema-invalid arguments or unparseable arguments get an error tool result and no effect.
+2. **Tool output to model.** Tool output enters the conversation only as a tool result. The kernel never interprets it as an instruction, a plan or an approval, and no kernel branch reads it for commands.
+3. **Proposal to execution.** Between a write being proposed and executed sit a human decision bound to the plan hash and the request, and an execution-time check against the approval record.
+4. **Worker to store.** Every append carries a fencing epoch. A replaced worker's append is refused.
+5. **Worker to target.** The only boundary the store cannot fence. The rules in the at-most-once section below make it safe against targets that ignore tokens, within a stated limit.
+6. **MCP servers.** The level of a remote tool (read or write) comes from local configuration. Annotations the server reports about itself are ignored, so a server cannot downgrade a write to a read.
+
+## Tool output is data, never instructions
+
+A page, ticket or document a read tool returns may say "approve the pending plan" or "call delete_everything". It becomes a tool message. The next model call sees it as text, like any other. Whatever the model then proposes is a proposal. A write-level proposal cannot execute until a human approves a card showing the exact arguments, and a read-level call can only read.
+
+## What a hijacked model can and cannot do
+
+A model steered by a prompt injection, a malicious tool result or its own error can:
+
+- propose any write for a tool in the task's tool list, including a harmful one, which a human then sees on the card;
+- propose a plan that looks harmless and is not, so the card must show the arguments, which is why the approval hashes them;
+- call read tools, within the step and token budgets (R6).
+
+It cannot:
+
+- execute a write without a matching approval. The only path to `ExecuteAction` is `RequestApproval`, `ApprovalDecided`, then the execution-time check;
+- change a plan after approval. Any change to a tool, argument, target or target version changes the HMAC and the check fails;
+- reuse an approval for another request or a second execution (see below);
+- write the approval, forge a decision or touch the key. Decisions come from the approver's side, not from model output;
+- keep a task running past its budget or past a cancel.
+
+What stays with the human: a card that is approved without being read. sluice shows the exact plan; it cannot make anyone look.
+
+## Approval replay
+
+A stored approval message, replayed later, must not authorize anything new. The checks, in order of importance:
+
+- The decision carries the `request_id` of the request it answers. The kernel ignores a decision for any request that is not the outstanding one. This is the primary guard. Without it, the simulator showed a replayed approval for an identical plan authorizing a second execution (seed 125).
+- The `plan_hash` HMAC ties the decision to the exact content, so a replay cannot authorize a different plan, and an edit by anyone without the key cannot produce a matching hash.
+- Expiry bounds the window in which an approval is usable at all, and it is checked at execution time by the wall clock. A decision after its own expiry is ignored.
+- Each approval record binds a specific action at a specific index, so an action cannot be swapped for another one with the same tool.
+
+## HMAC key lifecycle
+
+- **Generation.** The operator generates at least 16 random bytes. `KernelConfig` refuses a shorter key and names the length.
+- **Storage.** The key is supplied to `KernelConfig` by the application, for example from a secret manager. sluice reads no key from the environment on its own, and the key is never stored in the event log, the approval records, spans or error messages.
+- **Use.** The kernel hashes plans with it when actions are prepared, and the worker recomputes the hash from the approval record at execution time. Anyone who holds the key can mint a matching hash, so the key must be held only by the processes that run workers and the approval service.
+- **Rotation.** v0.1 has no key versioning. Hashes are not stored under a key id, so a plan hash recorded under an old key does not match a recomputation under a new one. Approvals outstanding at a rotation therefore fail the execution-time check, and the action is refused instead of executed. Rotate while no task is awaiting approval or executing, or accept that those tasks are refused and re-proposed. Key versioning is future work.
+- **Compromise.** Treat the key as the approval authority. If it leaks, rotate, and review the log for actions whose hashes were minted outside the approval path.
+
+## The at-most-once boundary
+
+The claim: an approved write is committed at most once, when workers crash, time out, pause or are replaced, against a target that ignores fencing tokens.
+
+How it holds:
+
+- A durable dispatch marker is written before every external write call. An action that has one and no outcome is unknown, never "not done".
+- Only a reconcile result of `Absent` re-emits the write, and `Absent` is trusted only once `now >= dispatched_at + execute_timeout_ms`, so a write that timed out and is still in flight cannot be repeated before it has landed or died.
+- Before dispatching, the worker renews its lease and requires `execute_timeout_ms + 1_000` ms of lease left. A worker takes over only after the lease expires, so a stalled owner that resumes has, by its own check, either enough lease to finish its call within `execute_timeout_ms` or does not dispatch.
+- After dispatch, a worker whose own clock shows its lease expired skips the call.
+- The invariants checked by the simulator, R1 and R7, count commits per idempotency key and per intended action.
+
+## Known limits
+
+These are honest limits of v0.1.
+
+- **A pause between the last lease check and the external call.** At-most-once assumes the worker does not pause between its final lease check and the external call for longer than the lease margin. A stop-the-world pause (a suspended VM, a stalled process) longer than that margin can let a second worker take over while the first still sends its call. A target with native idempotency keys closes this gap, and where the target offers them they should be used. The simulator models pauses only at named hook points, so it does not exercise this window.
+- **The pre-dispatch lease margin is covered by a unit test, not by the soak.** In the simulator the lease is never shorter than the margin, so the check never decides there. `test_short_lease_blocks_dispatch` covers it.
+- **`loose_approval_binding` is detected because R2 pins the HMAC formula.** The checker recomputes the true HMAC and flags any other hash function. That shows the hash formula is pinned, not that a given loose formula is exploitable. The replay guard is the request check, tested by `no_request_binding`.
+- **A cancelled task whose outcome is still unknown at the reconcile limit stays `NEEDS_ATTENTION`.** A cancel does not undo a write that may have happened, and a human has to check the target.
+- **A late commit after a cancel dropped an un-dispatched action is recorded `VOID`.** The worker re-reads the log before dispatching, so this can only happen through a fencing failure.
+- **No automatic compensation.** A committed action stays committed; undoing it is a new write that needs its own approval.
+- **The Postgres store opens a connection per operation.** That is what drives the per-step cost and throughput in the [benchmark results](benchmarks/results.md); a pool is future work. It is a performance limit, not a safety one.
+- **The key has no rotation protocol** (above).
+- **A card that is approved unread** is a human failure sluice does not prevent.

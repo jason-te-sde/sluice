@@ -40,6 +40,8 @@ convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D"]
+# An example script prints; the library never does.
+"examples/**" = ["T201"]
 
 [tool.mypy]
 strict = true
