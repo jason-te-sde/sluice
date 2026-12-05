@@ -1,7 +1,9 @@
 import sys
+import time
 from pathlib import Path
 
 import pytest
+from mcp.shared.exceptions import MCPError
 
 from sluice.core.model import Action, Level, ToolCall
 from sluice.tools.adapter import (
@@ -85,3 +87,49 @@ def test_mcp_local_level_overrides_server_annotation() -> None:
     with MCPToolSource(sys.executable, [FIXTURE], levels, {"delete_everything": binding}) as src:
         (definition,) = src.tool_defs()
     assert definition.level is Level.WRITE
+
+
+def test_mcp_malformed_server_schema_is_rejected_with_the_tool_name() -> None:
+    with (
+        source({"broken_schema": Level.READ}) as src,
+        pytest.raises(ValueError, match="broken_schema"),
+    ):
+        src.tool_defs()
+
+
+def _slow_binding() -> WriteBinding:
+    return WriteBinding(
+        target=lambda args: f"record:{args['record']}",
+        read_version=lambda ref: "v1",
+        execute_key_arg="idem",
+        reconcile=_reconcile,
+    )
+
+
+def test_mcp_call_that_outlasts_the_timeout_fails_as_read_and_is_unknown_as_write() -> None:
+    levels = {"slow": Level.READ, "slow_write": Level.WRITE, "echo": Level.READ}
+    src = MCPToolSource(
+        sys.executable, [FIXTURE], levels, {"slow_write": _slow_binding()}, call_timeout_s=0.5
+    )
+    with src:
+        reg = ToolRegistry()
+        for d in src.tool_defs():
+            reg.register(d)
+        started = time.monotonic()
+        with pytest.raises(ToolCallFailed):
+            reg.call_read(ToolCall("c1", "slow", {"seconds": 5}))
+        (action,) = reg.prepare((ToolCall("c2", "slow_write", {"record": "r", "seconds": 5}),))
+        with pytest.raises(OutcomeUnknown):
+            reg.execute(action, "key-1")
+        assert time.monotonic() - started < 4
+        assert reg.call_read(ToolCall("c3", "echo", {"text": "still here"})) == "still here"
+
+
+def test_mcp_server_that_never_initializes_times_out() -> None:
+    hang = MCPToolSource(
+        sys.executable, ["-c", "import time; time.sleep(30)"], {}, call_timeout_s=0.5
+    )
+    started = time.monotonic()
+    with pytest.raises(MCPError, match="timed out"), hang:
+        pass
+    assert time.monotonic() - started < 10

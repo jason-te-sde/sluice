@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 from sluice.core.model import JSON, Action, Level, ToolCall
 from sluice.tools.adapter import (
     Absent,
+    Committed,
     PrepareError,
     ReconcileResult,
     ToolArgsInvalid,
@@ -214,3 +215,39 @@ def test_aliased_fields_work_for_reads_and_writes() -> None:
     (action,) = reg.prepare((ToolCall("c2", "range_write", {"from": "2026-01-01"}),))
     assert action.args == {"from": "2026-01-01"}
     assert action.target_ref == "range:2026-01-01"
+
+
+LONE = "\ud83d"
+
+
+@tool(level="read")
+def garbled(args: SearchArgs) -> str:
+    """Return text with a lone surrogate."""
+    return f"{args.query}{LONE}"
+
+
+class GarbledWrite(RenameWrite):
+    """Rename and answer with a lone surrogate."""
+
+    def target(self, args: dict[str, JSON]) -> str | None:
+        return f"record:{args['record']}{LONE}"
+
+    def read_version(self, target_ref: str) -> str | None:
+        return f"v{LONE}"
+
+    def execute(self, action: Action, key: str) -> str:
+        return f"renamed{LONE}"
+
+    def reconcile(self, action: Action, key: str, since_dispatch_ms: int) -> ReconcileResult:
+        return Committed(f"renamed{LONE}")
+
+
+def test_tool_output_is_made_storable_at_the_registry() -> None:
+    reg = ToolRegistry()
+    reg.register(garbled)
+    reg.register(tool(level="write")(GarbledWrite)())
+    assert reg.call_read(ToolCall("c1", "garbled", {"query": "q"})) == "q?"
+    (action,) = reg.prepare((ToolCall("c2", "garbled_write", {"record": "r", "title": "t"}),))
+    assert (action.target_ref, action.target_version) == ("record:r?", "v?")
+    assert reg.execute(action, "k") == "renamed?"
+    assert reg.reconcile(action, "k", 0) == Committed("renamed?")

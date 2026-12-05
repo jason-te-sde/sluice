@@ -1,4 +1,9 @@
-"""The tool registry: validation, read dispatch and write preparation."""
+"""The tool registry: validation, read dispatch and write preparation.
+
+Everything a tool hands back (results, target references, versions and error text)
+passes through :func:`~sluice.core.canon.storable_text` here, so it can always be
+appended to the event log.
+"""
 
 from __future__ import annotations
 
@@ -6,10 +11,15 @@ import dataclasses
 from collections.abc import Callable, Iterable
 from typing import cast
 
+from sluice.core.canon import storable_json, storable_text
 from sluice.core.model import JSON, Action, Level, ToolCall, ToolSpec
 from sluice.tools.adapter import (
+    ActionRefused,
+    Committed,
+    OutcomeUnknown,
     PrepareError,
     ReconcileResult,
+    TargetChanged,
     ToolArgsInvalid,
     ToolCallFailed,
     UnknownTool,
@@ -62,7 +72,8 @@ class ToolRegistry:
         try:
             return cast("dict[str, object]", definition.validate(call.args))
         except ToolArgsInvalid as exc:
-            raise ToolArgsInvalid(f"tool {definition.name!r}: invalid arguments: {exc}") from None
+            message = f"tool {definition.name!r}: invalid arguments: {exc}"
+            raise ToolArgsInvalid(storable_text(message)) from None
 
     def call_read(self, call: ToolCall) -> str:
         """Validate and run a read tool.
@@ -78,11 +89,11 @@ class ToolRegistry:
         args = self._validate(definition, call)
         run = cast("Callable[[dict[str, object]], str]", definition.impl)
         try:
-            return run(args)
-        except ToolCallFailed:
-            raise
+            return storable_text(run(args))
+        except ToolCallFailed as exc:
+            raise ToolCallFailed(storable_text(exc.message)) from exc
         except Exception as exc:
-            raise ToolCallFailed(f"tool {call.tool!r} failed: {exc}") from exc
+            raise ToolCallFailed(storable_text(f"tool {call.tool!r} failed: {exc}")) from exc
 
     def _adapter(self, name: str) -> WriteAdapter:
         definition = self._get(name)
@@ -104,14 +115,42 @@ class ToolRegistry:
                 ref = adapter.target(args)
                 version = adapter.read_version(ref) if ref is not None else None
             except Exception as exc:
-                raise PrepareError(f"call {call.call_id!r} ({call.tool}): {exc}") from exc
-            actions.append(Action(call.call_id, call.tool, args, ref, version))
+                message = f"call {call.call_id!r} ({call.tool}): {exc}"
+                raise PrepareError(storable_text(message)) from exc
+            actions.append(
+                Action(
+                    call.call_id,
+                    call.tool,
+                    cast("dict[str, JSON]", storable_json(args)),
+                    _storable_or_none(ref),
+                    _storable_or_none(version),
+                )
+            )
         return tuple(actions)
 
     def execute(self, action: Action, key: str) -> str:
-        """Run a prepared write with its idempotency key."""
-        return self._adapter(action.tool).execute(action, key)
+        """Run a prepared write with its idempotency key.
+
+        The adapter's own ``TargetChanged``, ``ActionRefused`` and ``OutcomeUnknown``
+        propagate with their text made storable.
+        """
+        adapter = self._adapter(action.tool)
+        try:
+            return storable_text(adapter.execute(action, key))
+        except TargetChanged as exc:
+            raise TargetChanged(_storable_or_none(exc.current_version)) from exc
+        except ActionRefused as exc:
+            raise ActionRefused(storable_text(exc.reason)) from exc
+        except OutcomeUnknown as exc:
+            raise OutcomeUnknown(storable_text(exc.reason)) from exc
 
     def reconcile(self, action: Action, key: str, since_dispatch_ms: int) -> ReconcileResult:
         """Ask the adapter whether a dispatched write was applied."""
-        return self._adapter(action.tool).reconcile(action, key, since_dispatch_ms)
+        found = self._adapter(action.tool).reconcile(action, key, since_dispatch_ms)
+        if isinstance(found, Committed):
+            return Committed(storable_text(found.result))
+        return found
+
+
+def _storable_or_none(text: str | None) -> str | None:
+    return None if text is None else storable_text(text)
