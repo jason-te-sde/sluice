@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import replace
+from typing import assert_never
 
 from sluice.core.canon import idempotency_key
 from sluice.core.config import KernelConfig
@@ -135,7 +136,7 @@ def _dispatch(state: TaskState, event: Event, cfg: KernelConfig) -> Result:
         case EffectDone():
             return _on_effect_done(state, event)
         case _:
-            return state, ()
+            assert_never(event)
 
 
 def _on_submitted(state: TaskState, event: Submitted) -> Result:

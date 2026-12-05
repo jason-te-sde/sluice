@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import Callable, Iterable
-from typing import Any
+from typing import Any, assert_never
 
 from opentelemetry.trace import Span, Tracer
 
@@ -299,6 +299,8 @@ class Worker:
                 case Notify() | Finish():
                     self._notify_sink.notify(state.task_id, effect)
                     self._emit(state, effect.effect_id, EffectDone, effect_id=effect.effect_id)
+                case _:
+                    assert_never(effect)
         return False
 
     def _call_model(self, effect: CallModel, state: TaskState, span: Span | None) -> None:
