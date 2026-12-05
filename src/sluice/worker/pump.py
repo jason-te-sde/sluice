@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable, Iterable
 from typing import Any
 
@@ -150,6 +151,10 @@ class Worker:
     def run(self, task_id: str, *, max_effects: int = 10_000) -> TaskState:
         """Pump effects until nothing is runnable, the lease is lost or the budget ends.
 
+        If the run fails with an exception the lease is released before the exception
+        propagates, so another worker need not wait for it to expire. A ``BaseException``
+        that is not an ``Exception`` (the simulator's stand-in for SIGKILL) leaves it held.
+
         Args:
             task_id: The task to work on.
             max_effects: Upper bound on loop iterations.
@@ -167,6 +172,11 @@ class Worker:
             self._loop(task_id, max_effects)
         except (StaleEpoch, LeaseLost):
             return self.last_state
+        except Exception:
+            # Keep the original error: a failure to release must not replace it.
+            with contextlib.suppress(Exception):
+                self._store.release_lease(self._held())
+            raise
         self._store.release_lease(self._held())
         return self.last_state
 

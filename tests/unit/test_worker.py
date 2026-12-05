@@ -407,3 +407,18 @@ def test_absent_is_trusted_only_after_the_timeout_plus_the_margin() -> None:
     assert outcomes[-1] is Outcome.ABSENT
     assert state.status is TaskStatus.DONE
     assert len(world.target.commits) == 1
+
+
+def test_a_run_that_fails_releases_its_lease() -> None:
+    world = World()
+    model = ScriptedModel([reply(calls=[READ]), reply("done")])
+
+    def fail(point: str, worker: Worker) -> None:
+        if point == "after_append":
+            raise RuntimeError("bug")
+
+    with pytest.raises(RuntimeError, match="bug"):
+        world.worker(model, hook=fail).run(TASK)
+    assert world.store.lease(TASK) is None
+    state = world.worker(model, worker_id="w2").run(TASK)
+    assert state.status is TaskStatus.DONE
