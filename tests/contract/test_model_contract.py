@@ -381,6 +381,16 @@ def test_non_finite_numbers_in_arguments_become_args_error(constant: str) -> Non
     assert constant.lstrip("-") in call.args_error
 
 
+@pytest.mark.parametrize("number", ["1e400", "-1e400"])
+def test_out_of_range_floats_in_arguments_become_args_error(number: str) -> None:
+    adapter, wire = make_openai()
+    wire.queue.append((200, openai_reply(one_call(f'{{"zone": {number}}}'))))
+    (call,) = ask(adapter, [Message("user", "hi")]).tool_calls
+    assert call.args == {}
+    assert call.args_error is not None
+    assert number in call.args_error
+
+
 @pytest.mark.parametrize("missing", ["id", "function"])
 def test_tool_call_without_id_or_function_is_a_permanent_model_error(missing: str) -> None:
     adapter, wire = make_openai()

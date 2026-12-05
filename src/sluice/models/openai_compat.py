@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Sequence
 from typing import Any, NoReturn, cast
 
@@ -42,6 +43,13 @@ def _reject_constant(name: str) -> NoReturn:
     raise ValueError(f"arguments contain {name}, which is not a JSON number")
 
 
+def _finite_float(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError(f"arguments contain {text}, which is out of range for a float")
+    return value
+
+
 def _parse_call(raw: dict[str, Any]) -> ToolCall:
     """Parse one tool call; bad arguments become ``args_error``, a bad call a ModelError."""
     try:
@@ -55,7 +63,7 @@ def _parse_call(raw: dict[str, Any]) -> ToolCall:
         raise ModelError("malformed tool call: id and name must be strings", transient=False)
     call_id, name = storable_text(call_id), storable_text(name)
     try:
-        args = json.loads(arguments, parse_constant=_reject_constant)
+        args = json.loads(arguments, parse_constant=_reject_constant, parse_float=_finite_float)
         if not isinstance(args, dict):
             raise TypeError(f"arguments must be a JSON object, got {type(args).__name__}")
     except (ValueError, TypeError) as exc:
