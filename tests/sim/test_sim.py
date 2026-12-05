@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any
 
 from sluice.approvals.records import ApprovalRecord, ApprovalRegistry
 from sluice.core.events import ModelReplied
-from sluice.core.model import TERMINAL, Action, TaskStatus
+from sluice.core.model import TERMINAL, Action, Message, TaskStatus, ToolSpec
+from sluice.models.base import ModelAdapter, ModelReply
 from sluice.store.base import StoredEvent
 from sluice.store.memory import MemoryStore
 from sluice.testkit.mockext import MockExternal
-from sluice.testkit.sim import Components, SimConfig, SimResult, run_seed
+from sluice.testkit.sim import Components, SimConfig, SimResult, run_seed, unstorable_events
 from sluice.worker.pump import LEASE_MARGIN_MS, Worker
 
 FAULTS = {
@@ -143,3 +145,47 @@ def test_effects_per_round_max_changes_the_schedule_and_stays_clean() -> None:
     assert not single.violations
     assert not several.violations
     assert single != several
+
+
+class NaNModel:
+    """Adds a NaN to every write call the wrapped model proposes."""
+
+    provider = "nan"
+
+    def __init__(self, inner: ModelAdapter) -> None:
+        self._inner = inner
+
+    def complete(
+        self,
+        model: str,
+        system: str,
+        messages: Sequence[Message],
+        tools: Sequence[ToolSpec],
+    ) -> ModelReply:
+        reply = self._inner.complete(model, system, messages, tools)
+        calls = tuple(
+            replace(c, args={**c.args, "n": float("nan")}) if c.tool != "get_object" else c
+            for c in reply.tool_calls
+        )
+        return replace(reply, tool_calls=calls)
+
+
+class NaNModelWorker(Worker):
+    """Runs the simulator's model through NaNModel."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        kwargs["model"] = NaNModel(kwargs["model"])
+        super().__init__(**kwargs)
+
+
+def test_results_stored_as_errors_are_found_even_when_no_invariant_breaks() -> None:
+    for seed in range(20):
+        result = run_seed(SimConfig(seed=seed), Components(worker_cls=NaNModelWorker))
+        assert result.violations == ()
+        if unstorable_events(result.events):
+            return
+    raise AssertionError("no seed in 0..19 proposed a write")
+
+
+def test_a_clean_run_stores_no_result_as_an_error() -> None:
+    assert unstorable_events(run_seed(SimConfig(seed=0)).events) == []

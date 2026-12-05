@@ -49,7 +49,7 @@ from sluice.testkit.invariants import ApproverDecision, FoldFn, Violation, check
 from sluice.testkit.mockext import Commit, ExecFault, MockExternal
 from sluice.testkit.reactive import ReactiveModel
 from sluice.tools import ToolRegistry
-from sluice.worker.pump import Worker
+from sluice.worker.pump import UNSTORABLE, Worker
 
 TASK_ID = "sim-task"
 REFS = ("a", "b", "c")
@@ -559,6 +559,25 @@ class _Run:
             faults_fired=self.faults,
             summary=self.state.summary,
         )
+
+
+def unstorable_events(events: Iterable[StoredEvent]) -> list[StoredEvent]:
+    """Return the stored results the worker had to store in their error form.
+
+    No invariant breaks when a result is stored as its error form, so a soak run checks
+    this separately: the simulator's model and target produce only storable output.
+    """
+    found: list[StoredEvent] = []
+    for se in events:
+        event = se.event
+        text = (
+            getattr(event, "reason", "")
+            + getattr(event, "content", "")
+            + getattr(event, "result", "")
+        )
+        if UNSTORABLE in text:
+            found.append(se)
+    return found
 
 
 def run_seed(cfg: SimConfig, components: Components = DEFAULT_COMPONENTS) -> SimResult:

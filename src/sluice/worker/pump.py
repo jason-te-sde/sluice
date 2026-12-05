@@ -73,6 +73,8 @@ LEASE_MARGIN_MS = 1_000
 ``execute_timeout_ms + LEASE_MARGIN_MS`` left; the call must start within this long of its
 dispatch marker; and ``Absent`` is trusted only this long after the call's timeout."""
 MAX_CONFLICT_RETRIES = 10
+UNSTORABLE = "could not be stored"
+"""Phrase in the text of every result the worker stored in its error form instead."""
 
 
 def _storable(cls: type[Any], fields: dict[str, Any]) -> tuple[type[Any], dict[str, Any]]:
@@ -91,21 +93,26 @@ def _storable(cls: type[Any], fields: dict[str, Any]) -> tuple[type[Any], dict[s
         problem = storable_text(str(exc))
     match probe:
         case ModelReplied() | ModelFailed():
-            reason = f"model reply could not be stored: {problem}"
+            reason = f"model reply {UNSTORABLE}: {problem}"
             return ModelFailed, {"effect_id": probe.effect_id, "reason": reason}
         case ToolReturned():
-            content = f"tool output could not be stored: {problem}"
+            content = f"tool output {UNSTORABLE}: {problem}"
             return ToolReturned, {"effect_id": probe.effect_id, "ok": False, "content": content}
         case ActionsPrepared() | PrepareFailed():
-            reason = f"prepared actions could not be stored: {problem}"
+            reason = f"prepared actions {UNSTORABLE}: {problem}"
             return PrepareFailed, {"effect_id": probe.effect_id, "reason": reason}
         case ActionCommitted() | ActionRejected() | ActionStale() | ActionOutcomeUnknown():
             # Whatever the target said, the log can only record that the outcome is unknown;
             # reconcile then finds out, so nothing is retried on a guess.
-            reason = f"outcome could not be stored: {problem}"
+            reason = f"outcome {UNSTORABLE}: {problem}"
             return ActionOutcomeUnknown, {"key": probe.key, "reason": reason}
         case ReconcileResolved():
-            return ReconcileResolved, {"key": probe.key, "outcome": Outcome.STILL_UNKNOWN}
+            result = f"reconcile result {UNSTORABLE}: {problem}"
+            return ReconcileResolved, {
+                "key": probe.key,
+                "outcome": Outcome.STILL_UNKNOWN,
+                "result": result,
+            }
         case _:
             raise ValueError(f"{cls.__name__} cannot be stored: {problem}")
 

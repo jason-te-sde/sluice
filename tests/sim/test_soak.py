@@ -8,15 +8,28 @@ from collections import Counter
 import pytest
 
 from sluice.core.model import TaskStatus
-from sluice.testkit.sim import WORKER_HOOK_POINTS, SimConfig, run_seed
+from sluice.testkit.sim import (
+    WORKER_HOOK_POINTS,
+    SimConfig,
+    SimResult,
+    run_seed,
+    unstorable_events,
+)
+
+
+def assert_clean(results: list[SimResult]) -> None:
+    bad = [(r.seed, r.violations[0]) for r in results if r.violations]
+    assert not bad, f"first failing seed {bad[0][0]}: {bad[0][1]}"
+    # A result stored in its error form breaks no invariant, so it is checked here.
+    errors = [(r.seed, unstorable_events(r.events)) for r in results]
+    errors = [(seed, found) for seed, found in errors if found]
+    assert not errors, f"seed {errors[0][0]} stored a result as an error: {errors[0][1][0]}"
 
 
 @pytest.mark.soak
 def test_soak_seeds_hold_all_invariants() -> None:
     n = int(os.environ.get("SLUICE_SOAK_SEEDS", "50"))
-    results = [run_seed(SimConfig(seed=s)) for s in range(n)]
-    bad = [(r.seed, r.violations[0]) for r in results if r.violations]
-    assert not bad, f"first failing seed {bad[0][0]}: {bad[0][1]}"
+    assert_clean([run_seed(SimConfig(seed=s)) for s in range(n)])
 
 
 @pytest.mark.soak
@@ -47,8 +60,7 @@ def test_soak_exercises_the_hard_paths() -> None:
 @pytest.mark.soak
 def test_soak_small_step_budget() -> None:
     results = [run_seed(SimConfig(seed=s, max_steps=4)) for s in range(50)]
-    bad = [(r.seed, r.violations[0]) for r in results if r.violations]
-    assert not bad, f"first failing seed {bad[0][0]}: {bad[0][1]}"
+    assert_clean(results)
     exhausted = [
         r
         for r in results
@@ -72,6 +84,5 @@ def test_soak_pause_at_every_hook() -> None:
     results = [
         run_seed(SimConfig(seed=s, pause_within_lease_at=WORKER_HOOK_POINTS)) for s in range(200)
     ]
-    bad = [(r.seed, r.violations[0]) for r in results if r.violations]
-    assert not bad, f"first failing seed {bad[0][0]}: {bad[0][1]}"
+    assert_clean(results)
     assert sum(r.faults_fired["pause_within_lease"] for r in results) > 0
