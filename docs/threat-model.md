@@ -84,7 +84,7 @@ How it holds:
 
 The claim rests on two preconditions that sluice states but cannot check:
 
-- **The adapter deadline.** A write adapter's `execute` returns or raises within `execute_timeout_ms`, and the target does not apply the write later than that. `MCPToolSource` bounds every request with `call_timeout_s` (10 s by default); keep it within `execute_timeout_ms`, and use a server that stops a write it has given up on.
+- **The adapter deadline.** A write adapter's `execute` returns or raises within `execute_timeout_ms`, and the target does not apply the write later than that. `MCPToolSource` bounds every request with `call_timeout_s` (8 s by default, below the default `execute_timeout_ms` of 10 s); keep it below `execute_timeout_ms`, and use a server that stops a write it has given up on.
 - **Clock agreement.** Workers' clocks agree to within the lease margin, 1_000 ms. A lease's expiry and the `Absent` window both compare a timestamp written by one worker with another worker's clock, so a larger skew eats into the margin. The store's clock is not used.
 
 ## Known limits

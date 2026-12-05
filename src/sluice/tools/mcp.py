@@ -78,8 +78,9 @@ class MCPToolSource:
     Every request, ``initialize`` and each tool call included, is bounded by
     ``call_timeout_s``. A read that times out fails with ``ToolCallFailed``; a write that
     times out has an unknown outcome (``OutcomeUnknown``) and is reconciled. To meet the
-    write-adapter deadline, keep ``call_timeout_s`` within the kernel's
-    ``execute_timeout_ms`` and use a server that does not apply a write after it.
+    write-adapter deadline, keep ``call_timeout_s`` below the kernel's
+    ``execute_timeout_ms`` and use a server that does not apply a write after it. The
+    default, 8 s, stays below the default ``execute_timeout_ms`` of 10 s.
     """
 
     def __init__(
@@ -89,7 +90,7 @@ class MCPToolSource:
         levels: Mapping[str, Level],
         write_bindings: Mapping[str, WriteBinding] | None = None,
         *,
-        call_timeout_s: float = 10.0,
+        call_timeout_s: float = 8.0,
     ) -> None:
         """Configure the source; nothing is spawned until ``__enter__``."""
         self._params = StdioServerParameters(command=command, args=list(args))

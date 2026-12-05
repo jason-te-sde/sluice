@@ -1,3 +1,4 @@
+import inspect
 import sys
 import time
 from pathlib import Path
@@ -5,6 +6,7 @@ from pathlib import Path
 import pytest
 from mcp.shared.exceptions import MCPError
 
+from sluice.core.config import KernelConfig
 from sluice.core.model import Action, Level, ToolCall
 from sluice.tools.adapter import (
     Absent,
@@ -133,3 +135,8 @@ def test_mcp_server_that_never_initializes_times_out() -> None:
     with pytest.raises(MCPError, match="timed out"), hang:
         pass
     assert time.monotonic() - started < 10
+
+
+def test_mcp_default_timeout_is_below_the_default_execute_timeout() -> None:
+    default = inspect.signature(MCPToolSource).parameters["call_timeout_s"].default
+    assert default * 1_000 < KernelConfig(binding_key=b"k" * 16).execute_timeout_ms
