@@ -7,6 +7,7 @@ from typing import Any
 
 import anthropic
 
+from sluice.core.canon import storable_json, storable_text
 from sluice.core.model import JSON, Message, ToolCall, ToolSpec
 from sluice.models.base import ModelError, ModelReply
 
@@ -90,7 +91,7 @@ class AnthropicAdapter:
             raise ModelError(f"connection failed: {exc}", transient=True) from exc
         except anthropic.APIStatusError as exc:
             raise ModelError(
-                f"anthropic returned {exc.status_code}: {str(exc)[:200]}",
+                f"anthropic returned {exc.status_code}: {storable_text(str(exc)[:200])}",
                 transient=exc.status_code >= 500,
             ) from exc
         if response.stop_reason == "refusal":
@@ -101,15 +102,19 @@ class AnthropicAdapter:
         calls: list[ToolCall] = []
         for block in response.content:
             if block.type == "text":
-                texts.append(block.text)
+                texts.append(storable_text(block.text))
             elif block.type == "tool_use":
-                args = block.input if isinstance(block.input, dict) else {}
-                calls.append(ToolCall(block.id, block.name, args))
-        raw: JSON = [b.model_dump(mode="json", exclude_none=True) for b in response.content]
+                args = storable_json(block.input) if isinstance(block.input, dict) else {}
+                assert isinstance(args, dict)
+                calls.append(ToolCall(storable_text(block.id), storable_text(block.name), args))
+        raw = storable_json(
+            [b.model_dump(mode="json", exclude_none=True) for b in response.content]
+        )
+        usage = response.usage
         return ModelReply(
             "".join(texts),
             tuple(calls),
-            response.usage.input_tokens,
-            response.usage.output_tokens,
+            int(usage.input_tokens or 0),
+            int(usage.output_tokens or 0),
             raw,
         )

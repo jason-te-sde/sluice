@@ -18,6 +18,7 @@ from sluice.models.openai_compat import OpenAICompatAdapter
 from sluice.models.scripted import ScriptedModel, ScriptExhausted
 
 FIXTURES = Path(__file__).parent / "fixtures"
+JSON_TYPE = {"content-type": "application/json"}
 
 TOOLS = (
     ToolSpec(
@@ -45,12 +46,17 @@ class Wire:
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         status, body = self._record(request)
-        return httpx.Response(status, json=body)
+        return httpx.Response(status, content=self._bytes(body), headers=JSON_TYPE)
 
     def handler2(self, request: httpx2.Request) -> httpx2.Response:
         # The installed Anthropic SDK is built on httpx2, a separate package from httpx.
         status, body = self._record(request)
-        return httpx2.Response(status, json=body)
+        return httpx2.Response(status, content=self._bytes(body), headers=JSON_TYPE)
+
+    @staticmethod
+    def _bytes(body: Any) -> bytes:
+        # ASCII-escaped JSON, so a lone surrogate travels as the escape a server would send.
+        return json.dumps(body).encode()
 
     def _record(self, request: Any) -> tuple[int, Any]:
         self.paths.append(request.url.path)
@@ -340,3 +346,100 @@ def test_scripted_model_replays_and_records() -> None:
     assert model.requests[1].messages[0].content == "b"
     with pytest.raises(ScriptExhausted):
         model.complete("m", "s", [], ())
+
+
+def openai_reply(message: dict[str, Any], usage: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {
+        "id": "c9",
+        "object": "chat.completion",
+        "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+        "usage": usage if usage is not None else {"prompt_tokens": 1, "completion_tokens": 1},
+    }
+
+
+def one_call(arguments: str) -> dict[str, Any]:
+    return {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [
+            {
+                "id": "call_1",
+                "type": "function",
+                "function": {"name": "get_time", "arguments": arguments},
+            }
+        ],
+    }
+
+
+@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+def test_non_finite_numbers_in_arguments_become_args_error(constant: str) -> None:
+    adapter, wire = make_openai()
+    wire.queue.append((200, openai_reply(one_call(f'{{"zone": {constant}}}'))))
+    (call,) = ask(adapter, [Message("user", "hi")]).tool_calls
+    assert call.args == {}
+    assert call.args_error is not None
+    assert constant.lstrip("-") in call.args_error
+
+
+@pytest.mark.parametrize("missing", ["id", "function"])
+def test_tool_call_without_id_or_function_is_a_permanent_model_error(missing: str) -> None:
+    adapter, wire = make_openai()
+    message = one_call("{}")
+    del message["tool_calls"][0][missing]
+    wire.queue.append((200, openai_reply(message)))
+    with pytest.raises(ModelError) as info:
+        ask(adapter, [Message("user", "hi")])
+    assert info.value.transient is False
+    assert "malformed tool call" in str(info.value)
+
+
+def test_null_token_counts_count_as_zero(rig: tuple[ModelAdapter, Wire]) -> None:
+    adapter, wire = rig
+    if adapter.provider == "anthropic":
+        body = fixture("anthropic_text.json")
+        body["usage"] = {"input_tokens": None, "output_tokens": None}
+    else:
+        body = openai_reply({"role": "assistant", "content": "hi"})
+        body["usage"] = {"prompt_tokens": None, "completion_tokens": None}
+    wire.queue.append((200, body))
+    reply = ask(adapter, [Message("user", "hi")])
+    assert (reply.input_tokens, reply.output_tokens) == (0, 0)
+
+
+def test_error_body_echoing_the_api_key_never_puts_it_in_the_message() -> None:
+    key = "sk-test-0123456789abcdef"
+    wire = Wire("openai")
+    http = httpx.Client(transport=httpx.MockTransport(wire.handler))
+    adapter = OpenAICompatAdapter("http://openai.test/v1", key, http=http)
+    wire.queue.append((401, {"error": {"message": f"Incorrect API key provided: {key}."}}))
+    with pytest.raises(ModelError) as info:
+        ask(adapter, [Message("user", "hi")])
+    assert key not in str(info.value)
+    assert "Incorrect API key provided" in str(info.value)
+
+
+LONE = "\ud83d"
+
+
+def storable(text: str) -> bool:
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def test_lone_surrogates_in_a_reply_are_replaced(rig: tuple[ModelAdapter, Wire]) -> None:
+    adapter, wire = rig
+    if adapter.provider == "anthropic":
+        body = fixture("anthropic_tools.json")
+        body["content"][1]["text"] = f"Checking{LONE}."
+        body["content"][2]["input"] = {"zone": f"UTC{LONE}"}
+    else:
+        body = openai_reply(one_call(json.dumps({"zone": f"UTC{LONE}"})))
+        body["choices"][0]["message"]["content"] = f"Checking{LONE}."
+    wire.queue.append((200, body))
+    reply = ask(adapter, [Message("user", "hi")])
+    assert reply.text == "Checking?."
+    assert reply.tool_calls[0].args == {"zone": "UTC?"}
+    assert storable(json.dumps(reply.raw, ensure_ascii=False))

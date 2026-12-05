@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, NoReturn, cast
 
 import httpx
 
-from sluice.core.model import Message, ToolCall, ToolSpec
+from sluice.core.canon import storable_json, storable_text
+from sluice.core.model import JSON, Message, ToolCall, ToolSpec
 from sluice.models.base import ModelError, ModelReply
 
 
@@ -37,15 +38,29 @@ def to_provider_messages(system: str, messages: Sequence[Message]) -> list[dict[
     return out
 
 
+def _reject_constant(name: str) -> NoReturn:
+    raise ValueError(f"arguments contain {name}, which is not a JSON number")
+
+
 def _parse_call(raw: dict[str, Any]) -> ToolCall:
-    fn = raw["function"]
+    """Parse one tool call; bad arguments become ``args_error``, a bad call a ModelError."""
     try:
-        args = json.loads(fn["arguments"])
+        call_id, fn = raw["id"], raw["function"]
+        name, arguments = fn["name"], fn["arguments"]
+    except KeyError as exc:
+        raise ModelError(f"malformed tool call: missing {exc}", transient=False) from None
+    except TypeError:
+        raise ModelError("malformed tool call: not a JSON object", transient=False) from None
+    if not (isinstance(call_id, str) and isinstance(name, str)):
+        raise ModelError("malformed tool call: id and name must be strings", transient=False)
+    call_id, name = storable_text(call_id), storable_text(name)
+    try:
+        args = json.loads(arguments, parse_constant=_reject_constant)
         if not isinstance(args, dict):
             raise TypeError(f"arguments must be a JSON object, got {type(args).__name__}")
     except (ValueError, TypeError) as exc:
-        return ToolCall(raw["id"], fn["name"], {}, args_error=str(exc))
-    return ToolCall(raw["id"], fn["name"], args)
+        return ToolCall(call_id, name, {}, args_error=storable_text(str(exc)))
+    return ToolCall(call_id, name, cast("dict[str, JSON]", storable_json(args)))
 
 
 class OpenAICompatAdapter:
@@ -102,18 +117,27 @@ class OpenAICompatAdapter:
         status = response.status_code
         if status >= 400:
             raise ModelError(
-                f"{self.provider} returned {status}: {response.text[:200]}",
+                f"{self.provider} returned {status}: {self._excerpt(response.text)}",
                 transient=status == 429 or status >= 500,
             )
         try:
             data = response.json()
             message = data["choices"][0]["message"]
-        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            text = message.get("content") or ""
+            usage = data.get("usage") or {}
+            input_tokens = int(usage.get("prompt_tokens") or 0)
+            output_tokens = int(usage.get("completion_tokens") or 0)
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
             raise ModelError(f"malformed response: {exc}", transient=False) from exc
-        usage = data.get("usage") or {}
         return ModelReply(
-            message.get("content") or "",
+            storable_text(text) if isinstance(text, str) else text,
             tuple(_parse_call(c) for c in message.get("tool_calls") or ()),
-            usage.get("prompt_tokens", 0),
-            usage.get("completion_tokens", 0),
+            input_tokens,
+            output_tokens,
         )
+
+    def _excerpt(self, body: str) -> str:
+        """Return the start of an error body, with the API key redacted before it is cut."""
+        if self._api_key:
+            body = body.replace(self._api_key, "[redacted]")
+        return storable_text(body[:200])
