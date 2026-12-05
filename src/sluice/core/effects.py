@@ -46,7 +46,11 @@ class RequestApproval(_Head):
 
 @dataclass(frozen=True, slots=True)
 class ExecuteAction(_Head):
-    """Perform one approved write."""
+    """Perform one approved write.
+
+    ``plan_hash`` is the hash of the approved plan, which is the approver's edited plan
+    when the decision modified it, not necessarily the hash the decision answered.
+    """
 
     key: str
     index: int

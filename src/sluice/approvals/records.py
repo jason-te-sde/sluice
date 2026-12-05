@@ -17,7 +17,9 @@ class ApprovalRecord:
         approval_id: Identifier derived from the task, request, bound hash, approver and time.
         task_id: The task the approval belongs to.
         request_id: Effect id of the approval request the decision answered.
-        plan_hash: Hash of the approved plan.
+        plan_hash: Hash of the approved plan: the proposal's plan, or the approver's
+            edited plan when the decision modified it. ``ApprovalDecided.plan_hash`` is
+            instead the hash of the proposal the decision answers.
         approver: Who approved.
         decided_at: Decision time in epoch milliseconds.
         expires_at: Expiry in epoch milliseconds.

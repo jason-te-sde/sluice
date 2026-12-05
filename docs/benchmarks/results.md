@@ -36,11 +36,11 @@ date_utc: 2026-12-05T01:24:31Z
 waits: 3 x 60s
 17:24  up 12 days, 19:11, 1 user, load averages: 1.79 2.11 1.87
 %CPU COMM
-30.9 Gemini
+30.9 (desktop app)
 29.4 WindowServer
 10.7 WindowManager
-9.9 Google
-8.6 Activity
+9.9 (desktop app)
+8.6 (desktop app)
 after:
 18:04  up 12 days, 19:51, 1 user, load averages: 1.64 2.48 2.45
 ```
@@ -65,11 +65,11 @@ date_utc: 2026-12-04T19:19:05Z
 waits: 10 x 60s
 11:19  up 12 days, 13:06, 1 user, load averages: 2.05 2.87 3.66
 %CPU COMM
-4.6 Google
-2.5 python
+4.6 (desktop app)
+2.5 (command-line process)
 2.1 com.apple.DriverKit-AppleBCMWLAN
-2.0 Application
-1.7 node
+2.0 (desktop app)
+1.7 (command-line process)
 after:
 11:19  up 12 days, 13:06, 1 user, load averages: 2.46 2.87 3.63
 ```
@@ -93,8 +93,8 @@ waits: 1 x 60s
 %CPU COMM
 5.6 searchpartyuseragent
 2.9 com.apple.DriverKit-AppleBCMWLAN
-2.7 Muse
-2.6 Google
+2.7 (desktop app)
+2.6 (desktop app)
 2.5 searchpartyd
 after:
 11:23  up 12 days, 13:10, 1 user, load averages: 4.34 3.07 3.48
@@ -124,8 +124,8 @@ waits: 2 x 60s
 11:37  up 12 days, 13:24, 1 user, load averages: 1.62 2.71 3.29
 %CPU COMM
 56.2 launchd
-53.4 Google
-53.2 Google
+53.4 (desktop app)
+53.2 (desktop app)
 10.8 spotlightknowledged.updater
 3.5 WindowServer
 after:
@@ -141,6 +141,8 @@ after:
 - Recovery logs are built before the trials of a length start, outside the timed window.
 - Recovery (a) includes about 230 ms of process start and imports; (b) is replay plus the first append. The step counts in throughput match the events in the database for every task count.
 - A p99 over 50 samples is the largest sample. The recovery (a) p99 of 513.398 ms at 10 events is one slow trial, kept.
+- In the machine-state blocks, process names other than system services are generalized ("desktop app", "command-line process"). The %CPU and load figures are as recorded.
+- The worker's execute window changed after these measurements: the call must now start within 1_000 ms of its dispatch marker, and `Absent` is trusted from `dispatched_at + execute_timeout_ms + 1_000`. The timed parts of recovery, step overhead and throughput dispatch no write, so that path does not touch their numbers. The crash drill does dispatch writes; it will be re-run on the next measurement pass. Separately, the worker now encodes and decodes each result event once before appending it; recovery and throughput run through the worker, and that cost was not in the measured runs.
 
 ## How to reproduce
 

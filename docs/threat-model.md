@@ -76,21 +76,28 @@ The claim: an approved write is committed at most once, when workers crash, time
 How it holds:
 
 - A durable dispatch marker is written before every external write call. An action that has one and no outcome is unknown, never "not done".
-- Only a reconcile result of `Absent` re-emits the write, and `Absent` is trusted only once `now >= dispatched_at + execute_timeout_ms`, so a write that timed out and is still in flight cannot be repeated before it has landed or died.
-- Before dispatching, the worker renews its lease and requires `execute_timeout_ms + 1_000` ms of lease left. A worker takes over only after the lease expires, so a stalled owner that resumes has, by its own check, either enough lease to finish its call within `execute_timeout_ms` or does not dispatch.
-- After dispatch, a worker whose own clock shows its lease expired skips the call.
-- The invariants checked by the simulator, R1 and R7, count commits per idempotency key and per intended action.
+- Before dispatching, the worker renews its lease and requires `execute_timeout_ms + 1_000` ms of lease left. A worker is refused at construction if its lease could never leave that much.
+- Right after the marker is appended, the worker reads the clock again and calls the target only if at most 1_000 ms have passed since the marker and the lease still covers `execute_timeout_ms`. Otherwise it makes no call; the action stays dispatched and is reconciled. A call therefore starts within 1_000 ms of `dispatched_at`, whatever pause happened between the marker and the call.
+- Only a reconcile result of `Absent` re-emits the write, and `Absent` is trusted only once `now >= dispatched_at + execute_timeout_ms + 1_000`. With the adapter deadline below, a write that timed out has landed or died by then, so it cannot be repeated while it is still in flight.
+- A worker takes over only after the lease expires, so a stalled owner that resumes either still has enough lease for its whole call, by its own check, or does not call.
+- The invariants checked by the simulator, R1 and R7, count commits per idempotency key and per intended action. The simulator pauses workers at hook points, both past the lease (with a takeover) and within it after the marker.
+
+The claim rests on two preconditions that sluice states but cannot check:
+
+- **The adapter deadline.** A write adapter's `execute` returns or raises within `execute_timeout_ms`, and the target does not apply the write later than that. `MCPToolSource` bounds every request with `call_timeout_s` (10 s by default); keep it within `execute_timeout_ms`, and use a server that stops a write it has given up on.
+- **Clock agreement.** Workers' clocks agree to within the lease margin, 1_000 ms. A lease's expiry and the `Absent` window both compare a timestamp written by one worker with another worker's clock, so a larger skew eats into the margin. The store's clock is not used.
 
 ## Known limits
 
 These are honest limits of v0.1.
 
-- **A pause between the last lease check and the external call.** At-most-once assumes the worker does not pause between its final lease check and the external call for longer than the lease margin. A stop-the-world pause (a suspended VM, a stalled process) longer than that margin can let a second worker take over while the first still sends its call. A target with native idempotency keys closes this gap, and where the target offers them they should be used. The simulator models pauses only at named hook points, so it does not exercise this window.
-- **The pre-dispatch lease margin is covered by a unit test, not by the soak.** In the simulator the lease is never shorter than the margin, so the check never decides there. `test_short_lease_blocks_dispatch` covers it.
+- **A pause inside the adapter.** The worker's last check runs immediately before it calls the adapter. A pause after that check and before the request leaves the process (inside the adapter, or a suspended VM or process at that moment) is not bounded by it: if the pause outlasts the lease, a second worker can take over, find the write absent and send it again while the first still sends its own. A target with native idempotency keys closes this gap, and where the target offers them they should be used. The simulator models pauses only at the worker's hook points, so it does not exercise this window.
+- **The pre-dispatch lease margin is covered by a unit test, not by the soak.** In the simulator the lease is never shorter than the margin, and a worker whose lease is too short is refused at construction, so the check decides only when a store grants a shorter lease than asked. `test_short_lease_blocks_dispatch` covers it with such a store.
 - **`loose_approval_binding` is detected because R2 pins the HMAC formula.** The checker recomputes the true HMAC and flags any other hash function. That shows the hash formula is pinned, not that a given loose formula is exploitable. The replay guard is the request check, tested by `no_request_binding`.
-- **A cancelled task whose outcome is still unknown at the reconcile limit stays `NEEDS_ATTENTION`.** A cancel does not undo a write that may have happened, and a human has to check the target.
+- **A cancel does not settle a write whose outcome is unknown.** If the cancel comes first, reconciling goes on, and if it reaches the attempt limit the task stays `NEEDS_ATTENTION`, not `CANCELLED`. If the limit comes first, a later cancel ends the task `CANCELLED` with the action still unknown, and the summary says so: "cancelled: <reason>; outcome of action <i> (<tool>) still unknown". Either way the write may have happened, and a human has to check the target.
 - **A late commit after a cancel dropped an un-dispatched action is recorded `VOID`.** The worker re-reads the log before dispatching, so this can only happen through a fencing failure.
 - **No automatic compensation.** A committed action stays committed; undoing it is a new write that needs its own approval.
 - **The Postgres store opens a connection per operation.** That is what drives the per-step cost and throughput in the [benchmark results](benchmarks/results.md); a pool is future work. It is a performance limit, not a safety one.
 - **The key has no rotation protocol** (above).
+- **Idempotency keys are not namespaced per deployment.** A key is derived from the task id, the proposal and the action's position only, so two deployments that reuse task ids against one target derive the same keys. Use task ids that are unique across deployments.
 - **A card that is approved unread** is a human failure sluice does not prevent.

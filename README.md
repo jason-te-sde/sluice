@@ -8,7 +8,7 @@ The invariants the simulator checks, in plain words:
 | --- | --- |
 | R1 | At most one commit per idempotency key, and at most one per intended action. |
 | R2 | Approval binding: the executed action hashes to the approved plan, matches what the approver saw, runs in plan order, starts before the approval expires, and is covered by a decision that answered that action's own request. |
-| R3 | Worker epochs never decrease: a worker that lost its lease cannot append. |
+| R3 | Worker epochs never decrease along the log: once a newer lease holder has appended, no older one appends again. The store contract tests cover the fence itself, that an append under a lost lease is refused. |
 | R4 | The state held while running equals a replay of the stored log, after the log has been through the codec. |
 | R5 | Every tool call gets exactly one result before the next model call. |
 | R6 | A task stays within its step budget. |
@@ -82,9 +82,10 @@ A write that times out may or may not have happened. sluice never guesses:
 
 1. A durable `ActionDispatched` marker is appended before every external write call.
 2. A dispatched action with no recorded outcome (a crash, a timeout, a takeover) becomes "outcome unknown" and is reconciled by asking the target system.
-3. Only a reconcile result of `Absent` re-emits the write, and `Absent` is trusted only once `now >= dispatched_at + execute_timeout_ms`, because a slow write can still land after its caller gave up.
+3. Only a reconcile result of `Absent` re-emits the write, and `Absent` is trusted only once `now >= dispatched_at + execute_timeout_ms + 1_000`, because a slow write can still land after its caller gave up.
 4. Before dispatching, the worker renews its lease and requires `execute_timeout_ms + 1_000` ms of lease left.
-5. After the reconcile attempt limit, the task goes to `NEEDS_ATTENTION` for a human. v0.1 does no automatic compensation.
+5. After the marker, the worker calls the target only if the call can start within 1_000 ms of the marker with the lease still covering `execute_timeout_ms`; otherwise the action goes to reconcile. The window in rule 3 is measured from the call, so a pause after the marker cannot shorten it.
+6. After the reconcile attempt limit, the task goes to `NEEDS_ATTENTION` for a human. v0.1 does no automatic compensation.
 
 Details: [0004](docs/design/0004-reconcile-before-retry.md). The boundary of the at-most-once claim is stated in the [threat model](docs/threat-model.md).
 
@@ -103,19 +104,21 @@ The per-step and throughput figures are dominated by the connection opened for e
 
 ## Tests
 
-- **Seeded simulator.** `src/sluice/testkit/sim.py` drives the real kernel, worker, store and approvals against a mock target system, with virtual time and one seeded random stream, and checks R1 to R8 after every append. Faults: worker crash, a pause that outlasts the lease and a takeover, timeout before and after the commit, a late-landing write, refusal, a concurrent change to the target, approval replay (to an old request and to an open request), late approval, cancel, search-index lag and a repeated plan. CI runs 500 seeds; the nightly run uses 5,000.
+- **Seeded simulator.** `src/sluice/testkit/sim.py` drives the real kernel, worker, store and approvals against a mock target system, with virtual time and one seeded random stream, and checks R1 to R8 after every append. Faults: worker crash, a pause that outlasts the lease and a takeover, a pause after the dispatch marker that stays within the lease, timeout before and after the commit, a late-landing write, refusal, a concurrent change to the target, approval replay (to an old request and to an open request), late approval, cancel, search-index lag and a repeated plan. CI runs 500 seeds; the nightly run uses 5,000.
 - **Eight deliberate flaws.** Each broken variant lives in `src/sluice/testkit/flaws/` and must turn the simulator red on the invariant it targets (listed in `src/sluice/testkit/flaws/__init__.py` and `tests/flaws/test_flaws.py`):
 
-  | Flaw | Invariant |
+  | Flaw | Caught by |
   | --- | --- |
-  | `blind_retry`: retry without reconciling | R7 |
+  | `blind_retry`: retry without reconciling | R7 or R1 |
   | `no_request_binding`: ignore which request a decision answers | R2 |
   | `loose_approval_binding`: hash omits the arguments and the request check is gone | R2 |
-  | `unfenced_lease`: appends are not fenced | R3 |
+  | `unfenced_lease`: appends are not fenced | R3 or R1 |
   | `replay_resends`: replay re-sends a dispatched write | R1 |
   | `ignore_cancel`: execute after a cancel | R8 |
   | `drop_tool_result`: a rejection loses its tool result | R5 |
   | `trust_search_index`: trust a lagging search index as "absent" | R1 |
+
+  A flaw counts as caught when some seed breaks one of the invariants listed for it.
 
 - **Real Postgres.** The integration tests run the store contract against Postgres and SIGKILL a worker process at a seeded point, then resume it.
 - **Model contract tests** share one suite across the Anthropic and OpenAI-compatible adapters; the live API runs only in the nightly job.

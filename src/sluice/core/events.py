@@ -73,6 +73,10 @@ class PrepareFailed(_Head):
 class ApprovalDecided(_Head):
     """A human approved or rejected a plan.
 
+    ``plan_hash`` is the hash of the proposal the decision answers, the plan on the card.
+    When ``modified`` is set, the approved plan is the edited one and its hash differs:
+    that hash is the one in ``ApprovalRecord.plan_hash`` and ``ExecuteAction.plan_hash``.
+
     ``request_id`` is the effect id of the ``RequestApproval`` the decision answers, so a
     copy of the decision cannot authorize a later proposal of the same plan.
     """

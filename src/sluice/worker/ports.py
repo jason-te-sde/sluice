@@ -40,7 +40,12 @@ class NotifySink(Protocol):
     """Delivers notifications and final results to humans."""
 
     def notify(self, task_id: str, effect: Notify | Finish) -> None:
-        """Deliver a notification or the task's final status."""
+        """Deliver a notification or the task's final status.
+
+        Delivery is at least once: a crash between this call and the ``EffectDone`` that
+        acknowledges it delivers the effect again. Make it idempotent by
+        ``effect.effect_id``.
+        """
         ...
 
 

@@ -88,7 +88,14 @@ class WriteAdapter(Protocol):
         ...
 
     def execute(self, action: Action, key: str) -> str:
-        """Apply the action once, using key as the idempotency key."""
+        """Apply the action once, using key as the idempotency key.
+
+        This must return or raise within the kernel's ``execute_timeout_ms``, and the target
+        must not apply the write any later than that. The worker trusts a reconcile result
+        of ``Absent`` from ``dispatched_at + execute_timeout_ms + LEASE_MARGIN_MS``, so a
+        write that lands after its deadline could be applied a second time. On a timeout,
+        raise ``OutcomeUnknown``.
+        """
         ...
 
     def reconcile(self, action: Action, key: str, since_dispatch_ms: int) -> ReconcileResult:
