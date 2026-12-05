@@ -23,6 +23,8 @@ from sluice.core.model import ActionState, Decision, Level, Outcome, TaskStatus,
 from sluice.core.step import fold
 from sluice.models.base import ModelError
 from sluice.models.scripted import ScriptedModel
+from sluice.store.base import Lease
+from sluice.store.memory import MemoryStore
 from sluice.worker.pump import LEASE_MARGIN_MS, Worker
 from tests.unit.fakes import TASK, World, reply
 
@@ -189,16 +191,30 @@ def test_stale_worker_stops_after_takeover() -> None:
     assert fold(TASK, [se.event for se in stored], world.cfg).status is TaskStatus.DONE
 
 
+class StingyStore(MemoryStore):
+    """Grants renewals shorter than asked, as a store with its own lease cap might."""
+
+    def renew_lease(self, lease: Lease, *, now_ms: int, ttl_ms: int) -> Lease:
+        return super().renew_lease(lease, now_ms=now_ms, ttl_ms=5_000)
+
+
 def test_short_lease_blocks_dispatch() -> None:
-    world = World()
+    world = World(store=StingyStore())
     model = ScriptedModel([reply(calls=[WRITE]), reply("never")])
     to_approval(world, model)
     approve(world)
-    state = world.worker(model, worker_id="w2", lease_ttl_ms=5_000).run(TASK)
+    state = world.worker(model, worker_id="w2").run(TASK)
     assert state.status is TaskStatus.EXECUTING
     assert world.target.commits == []
     assert not [e for e in world.events() if isinstance(e, ActionDispatched)]
     assert world.store.lease(TASK) is None
+
+
+def test_lease_shorter_than_the_timeout_plus_the_margin_is_refused() -> None:
+    world = World()
+    with pytest.raises(ValueError, match=r"lease_ttl_ms=10999 .* execute_timeout_ms=10000"):
+        world.worker(ScriptedModel([]), lease_ttl_ms=10_999)
+    world.worker(ScriptedModel([]), lease_ttl_ms=11_000)
 
 
 def test_timer_not_due_parks_worker() -> None:

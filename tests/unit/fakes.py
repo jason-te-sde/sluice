@@ -137,9 +137,14 @@ def reply(
 class World:
     """A store, approvals, a clock, a target and sinks wired together."""
 
-    def __init__(self, request: str = "go", extra_specs: tuple[ToolSpec, ...] = ()) -> None:
+    def __init__(
+        self,
+        request: str = "go",
+        extra_specs: tuple[ToolSpec, ...] = (),
+        store: MemoryStore | None = None,
+    ) -> None:
         self.cfg = KernelConfig(binding_key=KEY)
-        self.store = MemoryStore()
+        self.store = store if store is not None else MemoryStore()
         self.approvals = MemoryApprovals()
         self.clock = FakeClock()
         self.target = FakeTarget()

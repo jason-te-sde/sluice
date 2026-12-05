@@ -118,7 +118,17 @@ class Worker:
             tracer: Emits GenAI spans when given.
             hook: Called at named points; used by tests to crash or pause a worker.
             fold_fn: Replaces the kernel fold; tests use it to run flawed kernels.
+
+        Raises:
+            ValueError: ``lease_ttl_ms`` is shorter than ``cfg.execute_timeout_ms`` plus
+                ``LEASE_MARGIN_MS``, so the worker could never dispatch a write.
         """
+        if lease_ttl_ms < cfg.execute_timeout_ms + LEASE_MARGIN_MS:
+            raise ValueError(
+                f"lease_ttl_ms={lease_ttl_ms} is shorter than "
+                f"execute_timeout_ms={cfg.execute_timeout_ms} plus the "
+                f"{LEASE_MARGIN_MS} ms lease margin; the worker could never dispatch a write"
+            )
         self._worker_id = worker_id
         self._store = store
         self._cfg = cfg
