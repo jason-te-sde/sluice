@@ -27,7 +27,7 @@ LOG_LENGTHS = (10, 100, 1000)
 TRIALS = 50
 EXTRA_READS = 20
 WAIT_S = 60.0
-PREBUILD_PROCESSES = 4
+PREBUILD_PROCESSES = 2
 
 
 def _prebuild(dsn: str, task_id: str, length: int) -> None:
@@ -85,7 +85,8 @@ def _run_length(dsn: str, length: int, seed: int) -> dict[str, JSON]:
     store = PostgresStore(dsn)
     prefix = f"rec{length}-{run_id()}"
     task_ids = [f"{prefix}-{i}" for i in range(TRIALS)]
-    # Building is outside the measured window, so it uses a few processes to save time.
+    # Building is outside the measured window. More processes exhaust local TCP ports,
+    # because the store opens one connection per operation.
     with ProcessPoolExecutor(max_workers=PREBUILD_PROCESSES) as pool:
         for future in [pool.submit(_prebuild, dsn, t, length) for t in task_ids]:
             future.result()
