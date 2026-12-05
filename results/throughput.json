@@ -1,0 +1,67 @@
+{
+  "benchmark": "throughput",
+  "environment": {
+    "cpu_count": 8,
+    "git_sha": "1b6eee79aff7a4f4c6511bc2ed204a946655eed0",
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "postgres": "17.10 (Homebrew)",
+    "python": "3.12.14"
+  },
+  "parameters": {
+    "kernel_max_steps": 20000,
+    "max_seconds": 60.0,
+    "max_steps_per_run": 20000,
+    "task_counts": [
+      1,
+      10,
+      100
+    ],
+    "turn": "Worker.run(task, max_effects=1), tasks in round-robin order"
+  },
+  "results": [
+    {
+      "elapsed_s": 60.01323445793241,
+      "events_expected": 1213,
+      "events_in_log": 1213,
+      "steps": 1212,
+      "steps_per_s": 20.195545381737055,
+      "stopped_by": "time",
+      "tasks": 1,
+      "turn_ms": {
+        "n": 1212,
+        "p50": 48.701583,
+        "p99": 89.962417
+      }
+    },
+    {
+      "elapsed_s": 60.00640316598583,
+      "events_expected": 2733,
+      "events_in_log": 2733,
+      "steps": 2723,
+      "steps_per_s": 45.37849056654527,
+      "stopped_by": "time",
+      "tasks": 10,
+      "turn_ms": {
+        "n": 2723,
+        "p50": 21.659875,
+        "p99": 31.856958
+      }
+    },
+    {
+      "elapsed_s": 60.01170099992305,
+      "events_expected": 3713,
+      "events_in_log": 3713,
+      "steps": 3613,
+      "steps_per_s": 60.2049257028164,
+      "stopped_by": "time",
+      "tasks": 100,
+      "turn_ms": {
+        "n": 3613,
+        "p50": 15.92725,
+        "p99": 29.272334
+      }
+    }
+  ],
+  "seed": 0,
+  "started_at_utc": "2026-12-04T19:20:38+00:00"
+}
