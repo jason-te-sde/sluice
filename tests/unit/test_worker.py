@@ -385,7 +385,7 @@ def test_pause_after_the_marker_longer_than_the_margin_skips_the_call() -> None:
     assert state.action_states == (ActionState.DISPATCHED,)
     assert world.store.lease(TASK) is None
     (dispatched,) = [e for e in world.events() if isinstance(e, ActionDispatched)]
-    world.clock.now = dispatched.at + world.cfg.execute_timeout_ms + LEASE_MARGIN_MS
+    world.clock.now = dispatched.at + world.cfg.execute_timeout_ms + LEASE_MARGIN_MS + 1
     state = world.worker(model, worker_id="w3").run(TASK)
     assert state.status is TaskStatus.DONE
     assert len(world.target.commits) == 1
@@ -559,7 +559,7 @@ def test_marker_written_after_the_approval_expired_skips_the_call() -> None:
     assert isinstance(world.events()[-1], ActionDispatched)
     assert state.action_states == (ActionState.DISPATCHED,)
     (dispatched,) = [e for e in world.events() if isinstance(e, ActionDispatched)]
-    world.clock.now = dispatched.at + world.cfg.execute_timeout_ms + LEASE_MARGIN_MS
+    world.clock.now = dispatched.at + world.cfg.execute_timeout_ms + LEASE_MARGIN_MS + 1
     state = world.worker(model, worker_id="w3").run(TASK)
     assert state.status is TaskStatus.AWAITING_APPROVAL
     assert world.target.commits == []
@@ -584,3 +584,13 @@ def test_a_slow_approval_lookup_after_the_marker_skips_the_call(
     assert world.target.commits == []
     assert isinstance(world.events()[-1], ActionDispatched)
     assert state.action_states == (ActionState.DISPATCHED,)
+
+
+def test_absent_exactly_at_the_end_of_the_window_is_not_trusted() -> None:
+    world = World()
+    worker = park_unknown(world)
+    world.clock.now = world.cfg.execute_timeout_ms + LEASE_MARGIN_MS
+    worker.run(TASK)
+    outcomes = [e.outcome for e in world.events() if isinstance(e, ReconcileResolved)]
+    assert outcomes == [Outcome.STILL_UNKNOWN, Outcome.STILL_UNKNOWN]
+    assert world.target.commits == []

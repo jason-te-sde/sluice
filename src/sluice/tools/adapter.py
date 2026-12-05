@@ -92,7 +92,7 @@ class WriteAdapter(Protocol):
 
         This must return or raise within the kernel's ``execute_timeout_ms``, and the target
         must not apply the write any later than that. The worker trusts a reconcile result
-        of ``Absent`` from ``dispatched_at + execute_timeout_ms + LEASE_MARGIN_MS``, so a
+        of ``Absent`` after ``dispatched_at + execute_timeout_ms + LEASE_MARGIN_MS``, so a
         write that lands after its deadline could be applied a second time. On a timeout,
         raise ``OutcomeUnknown``.
         """

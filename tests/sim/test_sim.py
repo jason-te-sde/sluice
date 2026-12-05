@@ -127,8 +127,8 @@ class HastyWorker(Worker):
     """Trusts an absent reconcile result immediately, ignoring the execute window."""
 
     def __init__(self, **kwargs: Any) -> None:
-        # ABSENT is trusted from dispatched_at + execute_timeout_ms + LEASE_MARGIN_MS, so a
-        # timeout of minus the margin trusts it from the moment of dispatch.
+        # ABSENT is trusted after dispatched_at + execute_timeout_ms + LEASE_MARGIN_MS, so a
+        # timeout of minus the margin trusts it right after dispatch.
         kwargs["cfg"] = replace(kwargs["cfg"], execute_timeout_ms=-LEASE_MARGIN_MS)
         super().__init__(**kwargs)
 

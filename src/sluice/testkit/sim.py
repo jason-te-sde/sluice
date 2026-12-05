@@ -16,8 +16,8 @@ Fault model (the at-most-once boundary assumptions of the design):
 - A write that times out may still be in flight and land up to
   ``execute_timeout_ms - 1`` after it was sent. Together with the pause within the
   lease, this is what makes the worker's two window rules observable: the call starts
-  within ``LEASE_MARGIN_MS`` of its dispatch marker, and ABSENT is trusted only once
-  ``dispatched_at + execute_timeout_ms + LEASE_MARGIN_MS`` has passed.
+  within ``LEASE_MARGIN_MS`` of its dispatch marker, and ABSENT is trusted only after
+  ``dispatched_at + execute_timeout_ms + LEASE_MARGIN_MS``.
 - The lease is never shorter than ``execute_timeout_ms + 1_000``, so the worker's
   pre-dispatch lease-margin check never trips here; it is covered only by the unit
   test ``test_short_lease_blocks_dispatch``.

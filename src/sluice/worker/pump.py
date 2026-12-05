@@ -71,7 +71,8 @@ from sluice.worker.ports import ApprovalSink, Clock, Hook, NotifySink
 LEASE_MARGIN_MS = 1_000
 """Slack around every external write. Before dispatch the lease must have
 ``execute_timeout_ms + LEASE_MARGIN_MS`` left; the call must start within this long of its
-dispatch marker; and ``Absent`` is trusted only this long after the call's timeout."""
+dispatch marker; and ``Absent`` is trusted only once more than this has passed after
+the call's timeout."""
 MAX_CONFLICT_RETRIES = 10
 UNSTORABLE = "could not be stored"
 """Phrase in the text of every result the worker stored in its error form instead."""
@@ -534,7 +535,7 @@ class Worker:
         else:
             if isinstance(found, Committed):
                 outcome, result_text = Outcome.COMMITTED, found.result
-            elif isinstance(found, Absent) and now >= effect.dispatched_at + (
+            elif isinstance(found, Absent) and now > effect.dispatched_at + (
                 self._cfg.execute_timeout_ms + LEASE_MARGIN_MS
             ):
                 outcome = Outcome.ABSENT

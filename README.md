@@ -82,7 +82,7 @@ A write that times out may or may not have happened. sluice never guesses:
 
 1. A durable `ActionDispatched` marker is appended before every external write call.
 2. A dispatched action with no recorded outcome (a crash, a timeout, a takeover) becomes "outcome unknown" and is reconciled by asking the target system.
-3. Only a reconcile result of `Absent` re-emits the write, and `Absent` is trusted only once `now >= dispatched_at + execute_timeout_ms + 1_000`, because a slow write can still land after its caller gave up.
+3. Only a reconcile result of `Absent` re-emits the write, and `Absent` is trusted only once `now > dispatched_at + execute_timeout_ms + 1_000`, because a slow write can still land after its caller gave up.
 4. Before dispatching, the worker renews its lease and requires `execute_timeout_ms + 1_000` ms of lease left.
 5. After the marker, the worker checks the approval again, then, as its last step before the call, checks only the clock: it calls the target only if the call starts within 1_000 ms of the marker with the lease still covering `execute_timeout_ms`; otherwise the action goes to reconcile. The window in rule 3 is measured from the call, so neither a pause after the marker nor a slow approval lookup can shorten it.
 6. After the reconcile attempt limit, the task goes to `NEEDS_ATTENTION` for a human. v0.1 does no automatic compensation.
