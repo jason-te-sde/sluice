@@ -291,21 +291,26 @@ def _replay_determinism(
 
 
 def _pairing_error(messages: Sequence[Message]) -> str | None:
-    called: list[str] = []
+    """Check one result per call occurrence: an id called twice is answered twice."""
+    called: Counter[str] = Counter()
     answered: Counter[str] = Counter()
     for message in messages:
         if message.role == "assistant":
-            called.extend(tc.call_id for tc in message.tool_calls)
+            called.update(tc.call_id for tc in message.tool_calls)
         elif message.role == "tool":
             call_id = message.call_id or ""
             if call_id not in called:
                 return f"tool result {call_id!r} has no earlier call"
             answered[call_id] += 1
-            if answered[call_id] > 1:
-                return f"tool call {call_id!r} has {answered[call_id]} results"
-    missing = [c for c in called if not answered[c]]
+            if answered[call_id] > called[call_id]:
+                return (
+                    f"tool call {call_id!r} has {answered[call_id]} results "
+                    f"for {called[call_id]} calls"
+                )
+    missing = [c for c in called if answered[c] < called[c]]
     if missing:
-        return f"tool call {missing[0]!r} has no result"
+        first = missing[0]
+        return f"tool call {first!r} has {answered[first]} results for {called[first]} calls"
     return None
 
 

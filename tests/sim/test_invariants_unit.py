@@ -277,6 +277,29 @@ def test_r5_detects_two_results_for_one_call() -> None:
     assert h.codes() == ["R5"]
 
 
+def test_r5_allows_a_repeated_call_id_with_one_result_per_call() -> None:
+    h = History()
+    calls = (ToolCall("dup", "get_object", {"ref": "a"}), ToolCall("dup", "get_object", {}))
+    h.emitted.append(
+        model_call(
+            9,
+            Message("assistant", "", calls),
+            Message("tool", "duplicate call id: dup", call_id="dup", is_error=True),
+            Message("tool", "x", call_id="dup"),
+        )
+    )
+    assert h.codes() == []
+
+
+def test_r5_detects_a_repeated_call_id_missing_one_result() -> None:
+    h = History()
+    calls = (ToolCall("dup", "get_object", {"ref": "a"}), ToolCall("dup", "get_object", {}))
+    h.emitted.append(
+        model_call(9, Message("assistant", "", calls), Message("tool", "x", call_id="dup"))
+    )
+    assert h.codes() == ["R5"]
+
+
 def test_r6_detects_too_many_model_calls() -> None:
     h = History(cfg=KernelConfig(binding_key=CFG.binding_key, max_steps=2))
     h.emitted.extend(model_call(n) for n in (5, 6, 7))

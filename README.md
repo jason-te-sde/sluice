@@ -10,7 +10,7 @@ The invariants the simulator checks, in plain words:
 | R2 | Approval binding: the executed action hashes to the approved plan, matches what the approver saw, runs in plan order, starts before the approval expires, and is covered by a decision that answered that action's own request. |
 | R3 | Worker epochs never decrease along the log: once a newer lease holder has appended, no older one appends again. The store contract tests cover the fence itself, that an append under a lost lease is refused. |
 | R4 | The state held while running equals a replay of the stored log, after the log has been through the codec. |
-| R5 | Every tool call gets exactly one result before the next model call. |
+| R5 | Every tool call gets exactly one result before the next model call; a call id the model repeats gets one result per call. |
 | R6 | A task stays within its step budget. |
 | R7 | No write between "outcome unknown" and a reconcile result of "absent", for the key or for the intended action. |
 | R8 | No write is dispatched after a cancel. |
