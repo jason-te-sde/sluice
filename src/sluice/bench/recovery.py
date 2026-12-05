@@ -27,7 +27,7 @@ LOG_LENGTHS = (10, 100, 1000)
 TRIALS = 50
 EXTRA_READS = 20
 WAIT_S = 60.0
-PREBUILD_PROCESSES = 2
+PREBUILD_PROCESSES = 1
 
 
 def _prebuild(dsn: str, task_id: str, length: int) -> None:
