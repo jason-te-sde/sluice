@@ -19,6 +19,7 @@ Other rules:
 - A decision delivered twice, after its own expiry, or for an older plan hash is ignored and the task keeps waiting on the current plan.
 - If the approval has expired when the kernel advances to the next action of a plan (the event that resolved the previous action is later than the expiry), the remaining actions go back for approval as a new plan and are never executed on the old approval.
 - If the approval was still valid when the kernel emitted the next `ExecuteAction` but the worker's wall clock finds it expired at execution, the worker records `ActionRejected` ("approval invalid: expired …"). That action is rejected, the rest of the plan is voided and the task goes to `NEEDS_ATTENTION`; nothing is executed on the expired approval.
+- If the approval expires after the worker's first check but before its dispatch marker, the worker's second check, as of the marker's time, refuses the call. The action stays dispatched, is reconciled, and the remainder goes back for a new approval (see [0004](0004-reconcile-before-retry.md), rule 6).
 - An approver can edit the plan. The edited plan must have the same calls one for one; it gets a new hash and a new record, and the old approval is superseded.
 - A target that changed between proposal and execution voids that action and the ones after it; the remainder is proposed again. Actions already committed stay.
 

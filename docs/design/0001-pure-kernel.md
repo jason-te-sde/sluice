@@ -23,6 +23,6 @@ step(state, event, cfg) -> (state', effects)
 ## Consequences
 
 - Replay is exact. A state rebuilt from the log equals the state the worker held, and invariant R4 checks that after every append, with the log passed through the codec first.
-- A simulator can drive the real kernel with a virtual clock and one seeded random stream, so a failing seed replays exactly.
+- A simulator can drive the real kernel with a virtual clock and two random streams derived from one seed, so a failing seed replays exactly.
 - A broken kernel can be injected as a plain function. The flaws in `src/sluice/testkit/flaws/` replace `step` and the fold.
 - The cost is discipline. New behavior is a new event or effect type plus a handler, never a call from inside the kernel, and anything the kernel needs to know about the world must arrive as an event. Reading the target version of a write is an example: it is an effect (`PrepareActions`), because the version has to come from the target system at proposal time and not from the model.

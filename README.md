@@ -104,7 +104,7 @@ The per-step and throughput figures are dominated by the connection opened for e
 
 ## Tests
 
-- **Seeded simulator.** `src/sluice/testkit/sim.py` drives the real kernel, worker, store and approvals against a mock target system, with virtual time and one seeded random stream, and checks R1 to R8 after every append. Faults: worker crash, a pause that outlasts the lease and a takeover, a pause after the dispatch marker that stays within the lease, timeout before and after the commit, a late-landing write, refusal, a concurrent change to the target, approval replay (to an old request and to an open request), late approval, cancel, search-index lag and a repeated plan. CI runs 500 seeds; the nightly run uses 5,000.
+- **Seeded simulator.** `src/sluice/testkit/sim.py` drives the real kernel, worker, store and approvals against a mock target system, with virtual time and two random streams derived from the seed, and checks R1 to R8 after every append. Faults: worker crash, a pause that outlasts the lease and a takeover, a pause within the lease (after the dispatch marker, or at every hook point in a stressed profile), timeout before and after the commit, a late-landing write, refusal, a concurrent change to the target, approval replay (to an old request and to an open request), late approval, cancel, search-index lag and a repeated plan. CI runs 500 seeds; the nightly run uses 5,000.
 - **Eight deliberate flaws.** Each broken variant lives in `src/sluice/testkit/flaws/` and must turn the simulator red on the invariant it targets (listed in `src/sluice/testkit/flaws/__init__.py` and `tests/flaws/test_flaws.py`):
 
   | Flaw | Caught by |
