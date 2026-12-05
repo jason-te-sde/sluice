@@ -67,9 +67,12 @@ def _snake(name: str) -> str:
 
 
 def _pydantic_validator(model: type[BaseModel]) -> Callable[[dict[str, JSON]], dict[str, JSON]]:
+    # Normalized args use the field aliases, the names the JSON Schema shows the model, so
+    # the same dict validates again (the read impl does) and reads back under those names.
     def validate(raw: dict[str, JSON]) -> dict[str, JSON]:
         try:
-            return typing.cast("dict[str, JSON]", model.model_validate(raw).model_dump(mode="json"))
+            normalized = model.model_validate(raw).model_dump(mode="json", by_alias=True)
+            return typing.cast("dict[str, JSON]", normalized)
         except ValidationError as exc:
             parts = [
                 f"{'.'.join(str(p) for p in err['loc']) or '<root>'}: {err['msg']}"

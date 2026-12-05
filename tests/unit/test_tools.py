@@ -1,5 +1,5 @@
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from sluice.core.model import JSON, Action, Level, ToolCall
 from sluice.tools.adapter import (
@@ -173,3 +173,44 @@ def test_specs_sorted_by_name() -> None:
     reg.register(search)
     reg.register(boom)
     assert [s.name for s in reg.specs()] == ["boom", "search"]
+
+
+class Window(BaseModel):
+    start: str = Field(alias="from")
+
+
+@tool(level="read")
+def history(args: Window) -> str:
+    """Return history from a date."""
+    return f"from {args.start}"
+
+
+class RangeWrite:
+    """Archive records from a date."""
+
+    Args = Window
+
+    def target(self, args: dict[str, JSON]) -> str | None:
+        return f"range:{args['from']}"
+
+    def read_version(self, target_ref: str) -> str | None:
+        return "v1"
+
+    def execute(self, action: Action, key: str) -> str:
+        return "archived"
+
+    def reconcile(self, action: Action, key: str, since_dispatch_ms: int) -> ReconcileResult:
+        return Absent()
+
+
+def test_aliased_fields_work_for_reads_and_writes() -> None:
+    reg = ToolRegistry()
+    reg.register(history)
+    reg.register(tool(level="write")(RangeWrite)())
+    properties = tool_def(history).input_schema["properties"]
+    assert isinstance(properties, dict)
+    assert list(properties) == ["from"]
+    assert reg.call_read(ToolCall("c1", "history", {"from": "2026-01-01"})) == "from 2026-01-01"
+    (action,) = reg.prepare((ToolCall("c2", "range_write", {"from": "2026-01-01"}),))
+    assert action.args == {"from": "2026-01-01"}
+    assert action.target_ref == "range:2026-01-01"
