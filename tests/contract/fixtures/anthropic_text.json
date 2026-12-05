@@ -1,0 +1,1 @@
+{"id":"msg_1","type":"message","role":"assistant","model":"claude-test","stop_sequence":null,"content":[{"type":"text","text":"Hello there"}],"stop_reason":"end_turn","usage":{"input_tokens":11,"output_tokens":7}}

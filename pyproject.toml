@@ -1,0 +1,70 @@
+[project]
+name = "sluice"
+version = "0.1.0"
+description = "A durable agent runtime built around a pure, replayable kernel."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Jason Te" }]
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=2.17.0",
+    "anyio>=4.16.0",
+    "httpx>=0.29.0",
+    "jsonschema>=4.26.0",
+    "mcp>=2.3.0",
+    "opentelemetry-api>=1.45.3",
+    "psycopg[binary]>=3.2",
+    "pydantic>=2.14.4",
+]
+
+[project.scripts]
+sluice = "sluice.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sluice"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "D", "T20", "N", "PT"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+# An example script prints; the library never does.
+"examples/**" = ["T201"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+mypy_path = "src"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = [
+    "integration: needs SLUICE_TEST_DSN, skips itself without it",
+    "soak: seeded simulator sweep, seed count from SLUICE_SOAK_SEEDS (default 50)",
+    "live: real model APIs, skips without keys",
+]
+
+[dependency-groups]
+dev = [
+    # The Anthropic SDK is built on httpx2; the contract tests inject an httpx2.MockTransport.
+    "httpx2>=2.17.1",
+    "hypothesis>=6.170.28",
+    "mypy>=2.4.1",
+    "opentelemetry-sdk>=1.45.3",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+    "types-jsonschema>=4.26.0.20261006",
+]

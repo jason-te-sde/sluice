@@ -1,0 +1,57 @@
+{
+  "benchmark": "step_overhead",
+  "environment": {
+    "cpu_count": 8,
+    "git_sha": "1b6eee79aff7a4f4c6511bc2ed204a946655eed0",
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "postgres": "17.10 (Homebrew)",
+    "python": "3.12.14"
+  },
+  "parameters": {
+    "events": 10000,
+    "max_steps": 6000,
+    "max_tokens": 1000000000,
+    "timer": "time.perf_counter_ns",
+    "unit": "microseconds"
+  },
+  "results": {
+    "memory": {
+      "append_us": {
+        "n": 10000,
+        "p50": 67.292,
+        "p99": 155.875
+      },
+      "events": 10000,
+      "step_us": {
+        "n": 10000,
+        "p50": 39.375,
+        "p99": 77.375
+      },
+      "total_us": {
+        "n": 10000,
+        "p50": 106.334,
+        "p99": 228.708
+      }
+    },
+    "postgres": {
+      "append_us": {
+        "n": 10000,
+        "p50": 2866.166,
+        "p99": 5381.875
+      },
+      "events": 10000,
+      "step_us": {
+        "n": 10000,
+        "p50": 51.167,
+        "p99": 89.959
+      },
+      "total_us": {
+        "n": 10000,
+        "p50": 2916.0,
+        "p99": 5446.708
+      }
+    }
+  },
+  "seed": 0,
+  "started_at_utc": "2026-12-04T19:19:06+00:00"
+}
