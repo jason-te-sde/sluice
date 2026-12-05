@@ -129,12 +129,12 @@ def test_mcp_call_that_outlasts_the_timeout_fails_as_read_and_is_unknown_as_writ
 
 def test_mcp_server_that_never_initializes_times_out() -> None:
     hang = MCPToolSource(
-        sys.executable, ["-c", "import time; time.sleep(30)"], {}, call_timeout_s=0.5
+        sys.executable, ["-c", "import time; time.sleep(30)"], {}, connect_timeout_s=0.5
     )
     started = time.monotonic()
     with pytest.raises(MCPError, match="timed out"), hang:
         pass
-    assert time.monotonic() - started < 10
+    assert time.monotonic() - started < 10  # far below the server's 30 s sleep
 
 
 def test_mcp_default_timeout_is_below_the_default_execute_timeout() -> None:

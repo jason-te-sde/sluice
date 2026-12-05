@@ -75,12 +75,14 @@ class MCPToolSource:
     Server-declared annotations are ignored: only the names in ``levels`` are exposed.
     Use as a context manager; calls are synchronous.
 
-    Every request, ``initialize`` and each tool call included, is bounded by
-    ``call_timeout_s``. A read that times out fails with ``ToolCallFailed``; a write that
-    times out has an unknown outcome (``OutcomeUnknown``) and is reconciled. To meet the
-    write-adapter deadline, keep ``call_timeout_s`` below the kernel's
-    ``execute_timeout_ms`` and use a server that does not apply a write after it. The
-    default, 8 s, stays below the default ``execute_timeout_ms`` of 10 s.
+    ``call_timeout_s`` bounds each tool call. A read that times out fails with
+    ``ToolCallFailed``; a write that times out has an unknown outcome
+    (``OutcomeUnknown``) and is reconciled. It is the write-adapter deadline: keep it
+    below the kernel's ``execute_timeout_ms`` and use a server that does not apply a
+    write after it. The default, 8 s, stays below the default ``execute_timeout_ms`` of
+    10 s. ``connect_timeout_s`` bounds start-up, ``initialize`` and ``tools/list``, which
+    writes nothing; it is generous because spawning the server can be slow on a cold
+    machine.
     """
 
     def __init__(
@@ -91,12 +93,14 @@ class MCPToolSource:
         write_bindings: Mapping[str, WriteBinding] | None = None,
         *,
         call_timeout_s: float = 8.0,
+        connect_timeout_s: float = 30.0,
     ) -> None:
         """Configure the source; nothing is spawned until ``__enter__``."""
         self._params = StdioServerParameters(command=command, args=list(args))
         self._levels = dict(levels)
         self._bindings = dict(write_bindings or {})
         self._timeout_s = call_timeout_s
+        self._connect_timeout_s = connect_timeout_s
         self._stack: contextlib.ExitStack | None = None
         self._portal: Any = None
         self._session: ClientSession | None = None
@@ -106,7 +110,7 @@ class MCPToolSource:
     async def _open(self) -> AsyncIterator[tuple[ClientSession, list[Any]]]:
         async with (
             stdio_client(self._params) as (read, write),
-            ClientSession(read, write, read_timeout_seconds=self._timeout_s) as session,
+            ClientSession(read, write, read_timeout_seconds=self._connect_timeout_s) as session,
         ):
             await session.initialize()
             tools: list[Any] = []
