@@ -10,8 +10,9 @@ Fault model (the at-most-once boundary assumptions of the design):
 
 - A worker pauses or dies only at its named hook points.
 - A pause either outlasts the paused worker's lease, so another worker takes over, or
-  (after the dispatch marker) stays within it: the clock moves 1 to
-  ``lease_ttl_ms - 1`` ms and the same worker carries on.
+  stays within it: the clock moves 1 to ``lease_ttl_ms - 1`` ms and the same worker
+  carries on. By default a pause within the lease happens only after the dispatch
+  marker; a stressed profile allows it at every hook point (``pause_within_lease_at``).
 - A write that times out may still be in flight and land up to
   ``execute_timeout_ms - 1`` after it was sent. Together with the pause within the
   lease, this is what makes the worker's two window rules observable: the call starts
@@ -58,6 +59,13 @@ APPROVAL_TTL_MS = 60_000
 ROUND_MS = (1, 50)
 IDLE_ROUNDS = 50
 TAKEOVER_EFFECTS = 5
+WORKER_HOOK_POINTS = (
+    "before_dispatch",
+    "after_dispatch",
+    "after_execute",
+    "before_append",
+    "after_append",
+)
 FAULTS = (
     "repeat_plan",
     "crash",
@@ -112,8 +120,11 @@ class SimConfig:
         p_crash: Chance that a worker dies at a hook point.
         p_pause_takeover: Chance that a worker pauses past its lease at a hook point
             while a second worker takes over.
-        p_pause_within_lease: Chance that a worker pauses after writing its dispatch
-            marker, for 1 to ``lease_ttl_ms - 1`` ms, while it still holds its lease.
+        p_pause_within_lease: Chance that a worker pauses at one of the hook points in
+            ``pause_within_lease_at``, for 1 to ``lease_ttl_ms - 1`` ms, while it still
+            holds its lease.
+        pause_within_lease_at: Hook points where a pause within the lease may happen;
+            ``WORKER_HOOK_POINTS`` allows it everywhere.
         p_timeout_before: Chance that a write times out before reaching the target.
         p_timeout_after: Chance that a write times out after the target applied it.
         p_refuse: Chance that the target refuses a write.
@@ -144,6 +155,7 @@ class SimConfig:
     p_crash: float = 0.04
     p_pause_takeover: float = 0.03
     p_pause_within_lease: float = 0.05
+    pause_within_lease_at: tuple[str, ...] = ("after_dispatch",)
     p_timeout_before: float = 0.05
     p_timeout_after: float = 0.06
     p_refuse: float = 0.02
@@ -351,7 +363,10 @@ class _Run:
         if not self.nested and self.rng.random() < self.cfg.p_pause_takeover:
             self.faults["pause_takeover"] += 1
             self._takeover()
-        elif point == "after_dispatch" and self.pause_rng.random() < self.cfg.p_pause_within_lease:
+        elif (
+            point in self.cfg.pause_within_lease_at
+            and self.pause_rng.random() < self.cfg.p_pause_within_lease
+        ):
             self.faults["pause_within_lease"] += 1
             pause = self.pause_rng.randint(1, self.cfg.lease_ttl_ms - 1)
             self.clock.advance_to(self.clock.now_ms() + pause)

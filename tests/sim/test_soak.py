@@ -8,7 +8,7 @@ from collections import Counter
 import pytest
 
 from sluice.core.model import TaskStatus
-from sluice.testkit.sim import SimConfig, run_seed
+from sluice.testkit.sim import WORKER_HOOK_POINTS, SimConfig, run_seed
 
 
 @pytest.mark.soak
@@ -63,3 +63,15 @@ def test_same_seed_same_result() -> None:
     assert first == again
     assert len(first.events) > 5
     assert first != run_seed(SimConfig(seed=12))
+
+
+@pytest.mark.soak
+def test_soak_pause_at_every_hook() -> None:
+    # A pause within the lease may come at any hook point, including between the
+    # approval check and the dispatch marker. Seeds 81, 155 and 158 found that gap.
+    results = [
+        run_seed(SimConfig(seed=s, pause_within_lease_at=WORKER_HOOK_POINTS)) for s in range(200)
+    ]
+    bad = [(r.seed, r.violations[0]) for r in results if r.violations]
+    assert not bad, f"first failing seed {bad[0][0]}: {bad[0][1]}"
+    assert sum(r.faults_fired["pause_within_lease"] for r in results) > 0
