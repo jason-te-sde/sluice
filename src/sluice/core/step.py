@@ -351,7 +351,13 @@ def _on_cancelled(state: TaskState, event: Cancelled) -> Result:
     if state.cancelled:
         return state, ()
     state = replace(state, cancelled=True, cancel_reason=event.reason)
-    summary = f"cancelled: {event.reason}"
+    # A write left unknown at the reconcile limit is not undone by the cancel; say so.
+    unknown = [
+        f"outcome of action {i} ({state.plan[i].tool}) still unknown"
+        for i, st in enumerate(state.action_states)
+        if st is ActionState.UNKNOWN
+    ]
+    summary = "; ".join([f"cancelled: {event.reason}", *unknown])
     state = _drop_effects(state, lambda e: isinstance(e, CallModel | CallTool | PrepareActions))
     if state.status is TaskStatus.AWAITING_APPROVAL:
         state = _drop_effects(state, lambda e: isinstance(e, RequestApproval))

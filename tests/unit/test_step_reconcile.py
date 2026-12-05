@@ -284,3 +284,24 @@ def test_no_write_between_unknown_and_absent(data: st.DataObject) -> None:
             if isinstance(e, ExecuteAction) and e.key == k0:
                 assert gated
                 assert absent
+
+
+def exhaust_reconcile(s: TaskState) -> TaskState:
+    k = key(s, 0)
+    for _ in range(5):
+        s, _ = step(s, resolved(k, Outcome.STILL_UNKNOWN, at=5_000), cfg)
+        (timer,) = outstanding_of(s, SetTimer)
+        s, _ = step(s, timer_fired(timer.timer_id, at=9_000), cfg)
+    s, _ = step(s, resolved(k, Outcome.STILL_UNKNOWN, at=50_000), cfg)
+    assert s.status is TaskStatus.NEEDS_ATTENTION
+    return s
+
+
+def test_cancel_after_the_reconcile_limit_says_the_outcome_is_still_unknown() -> None:
+    s = exhaust_reconcile(unknown_state())
+    s, fx = step(s, cancelled("stop", at=60_000), cfg)
+    assert s.status is TaskStatus.CANCELLED
+    expected = "cancelled: stop; outcome of action 0 (set_field) still unknown"
+    assert s.summary == expected
+    assert fx == (Finish(fx[0].effect_id, TaskStatus.CANCELLED, expected),)
+    assert s.action_states == (ActionState.UNKNOWN,)
