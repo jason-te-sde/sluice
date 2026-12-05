@@ -134,7 +134,9 @@ after:
 
 ## Method notes
 
-- The benchmarks ran in the order step overhead, throughput, recovery, crash drill, each after the load gate in the protocol. A machine block shows the load when it started; "waits" is the number of 60 s waits the gate used. Where the load stayed at or above 2.0 after 10 waits (step overhead), the run went ahead and the load is as shown.
+- The benchmarks first ran in the order step overhead, throughput, recovery, crash drill, each after the load gate in the protocol. The first two recovery attempts aborted (see below), so the recovery run reported here was made last, after the crash drill and after the log-building fix. A machine block shows the load when it started; "waits" is the number of 60 s waits the gate used. Where the load stayed at or above 2.0 after 10 waits (step overhead), the run went ahead and the load is as shown.
+- Deviation from the protocol: the crash drill's worker B had a 150 s limit (`WAIT_S` in `drill.py`), not 60 s. It had no effect: every worker B in the 200 trials exited with status 0 well inside either limit.
+- Deviation from the protocol: Postgres was started and stopped around each run of the benchmark script: one cluster served the first pass over all four benchmarks, and each recovery re-run used a fresh cluster. The final recovery run therefore ran on a different cluster from the other three results.
 - Step overhead, throughput and the crash drill ran at commit `1b6eee7`; recovery ran at `46995aa`. The commits between them change only how recovery builds its logs (one task at a time instead of four processes, because four processes exhausted local TCP ports: the store opens a connection per operation). Two earlier recovery attempts aborted while building logs with that error and produced no numbers.
 - Recovery logs are built before the trials of a length start, outside the timed window.
 - Recovery (a) includes about 230 ms of process start and imports; (b) is replay plus the first append. The step counts in throughput match the events in the database for every task count.
