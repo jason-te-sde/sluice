@@ -1,13 +1,17 @@
 """A seeded, deterministic fault-injection simulator.
 
 It drives the real kernel, worker, store and approvals against a mock target system
-and checks invariants R1-R8 after every append. One ``random.Random(seed)`` drives
-every choice and a virtual clock stands in for time, so a seed replays exactly.
+and checks invariants R1-R8 after every append. The seed drives every choice and a
+virtual clock stands in for time, so a seed replays exactly. Most choices come from one
+``random.Random(seed)``; the pause within a lease draws from a second stream derived from
+the same seed, so that adding it left the schedule of every other fault unchanged.
 
 Fault model (the at-most-once boundary assumptions of the design):
 
 - A worker pauses or dies only at its named hook points.
-- A pause always outlasts the paused worker's lease, so another worker takes over.
+- A pause either outlasts the paused worker's lease, so another worker takes over, or
+  (after the dispatch marker) stays within it: the clock moves 1 to
+  ``lease_ttl_ms - 1`` ms and the same worker carries on.
 - A write that times out may still be in flight and land up to
   ``execute_timeout_ms - 1`` after it was sent; this is what makes the worker's rule
   "trust ABSENT only once ``dispatched_at + execute_timeout_ms`` has passed" observable.
@@ -56,6 +60,7 @@ FAULTS = (
     "repeat_plan",
     "crash",
     "pause_takeover",
+    "pause_within_lease",
     "timeout_after_commit",
     "timeout_before_commit",
     "refuse",
@@ -100,11 +105,13 @@ class SimConfig:
     """Parameters of one simulated run.
 
     Attributes:
-        seed: Seed of the run's only random source.
+        seed: Seed of the run's random streams.
         max_events: Stop once the log is this long.
         p_crash: Chance that a worker dies at a hook point.
         p_pause_takeover: Chance that a worker pauses past its lease at a hook point
             while a second worker takes over.
+        p_pause_within_lease: Chance that a worker pauses after writing its dispatch
+            marker, for 1 to ``lease_ttl_ms - 1`` ms, while it still holds its lease.
         p_timeout_before: Chance that a write times out before reaching the target.
         p_timeout_after: Chance that a write times out after the target applied it.
         p_refuse: Chance that the target refuses a write.
@@ -132,6 +139,7 @@ class SimConfig:
     max_events: int = 2_000
     p_crash: float = 0.04
     p_pause_takeover: float = 0.03
+    p_pause_within_lease: float = 0.05
     p_timeout_before: float = 0.05
     p_timeout_after: float = 0.06
     p_refuse: float = 0.02
@@ -232,6 +240,7 @@ class _Run:
         self.cfg = cfg
         self.parts = components
         self.rng = random.Random(cfg.seed)
+        self.pause_rng = random.Random(f"{cfg.seed}:pause_within_lease")
         self.clock = VirtualClock(START_MS)
         self.kernel = KernelConfig(
             binding_key=BINDING_KEY,
@@ -338,6 +347,10 @@ class _Run:
         if not self.nested and self.rng.random() < self.cfg.p_pause_takeover:
             self.faults["pause_takeover"] += 1
             self._takeover()
+        elif point == "after_dispatch" and self.pause_rng.random() < self.cfg.p_pause_within_lease:
+            self.faults["pause_within_lease"] += 1
+            pause = self.pause_rng.randint(1, self.cfg.lease_ttl_ms - 1)
+            self.clock.advance_to(self.clock.now_ms() + pause)
 
     def _takeover(self) -> None:
         """The paused worker's lease runs out; a second worker takes the task over."""

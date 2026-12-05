@@ -18,6 +18,7 @@ FAULTS = {
     "repeat_plan",
     "crash",
     "pause_takeover",
+    "pause_within_lease",
     "timeout_after_commit",
     "timeout_before_commit",
     "refuse",

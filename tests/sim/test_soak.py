@@ -26,6 +26,7 @@ def test_soak_exercises_the_hard_paths() -> None:
     for fault in (
         "crash",
         "pause_takeover",
+        "pause_within_lease",
         "timeout_after_commit",
         "timeout_before_commit",
         "refuse",
