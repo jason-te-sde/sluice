@@ -10,6 +10,8 @@ from opentelemetry.trace import Span, Tracer
 
 from sluice.approvals.records import ApprovalRegistry
 from sluice.approvals.verify import verify_execution
+from sluice.core.canon import storable_text
+from sluice.core.codec import decode_event, encode_event
 from sluice.core.config import KernelConfig
 from sluice.core.effects import (
     CallModel,
@@ -71,6 +73,41 @@ LEASE_MARGIN_MS = 1_000
 ``execute_timeout_ms + LEASE_MARGIN_MS`` left; the call must start within this long of its
 dispatch marker; and ``Absent`` is trusted only this long after the call's timeout."""
 MAX_CONFLICT_RETRIES = 10
+
+
+def _storable(cls: type[Any], fields: dict[str, Any]) -> tuple[type[Any], dict[str, Any]]:
+    """Return the result to append: the given one, or its error form if it cannot be stored.
+
+    A result is storable when it round-trips through the event codec unchanged. Model and
+    tool output is untrusted and may carry NaN or lone surrogates, which canonical JSON
+    refuses; appending such an event would fail, or poison the log for every later fold.
+    """
+    probe = cls(event_id="", at=0, **fields)
+    try:
+        if decode_event(encode_event(probe)) == probe:
+            return cls, fields
+        problem = "it changes when encoded and decoded"
+    except (ValueError, TypeError) as exc:
+        problem = storable_text(str(exc))
+    match probe:
+        case ModelReplied() | ModelFailed():
+            reason = f"model reply could not be stored: {problem}"
+            return ModelFailed, {"effect_id": probe.effect_id, "reason": reason}
+        case ToolReturned():
+            content = f"tool output could not be stored: {problem}"
+            return ToolReturned, {"effect_id": probe.effect_id, "ok": False, "content": content}
+        case ActionsPrepared() | PrepareFailed():
+            reason = f"prepared actions could not be stored: {problem}"
+            return PrepareFailed, {"effect_id": probe.effect_id, "reason": reason}
+        case ActionCommitted() | ActionRejected() | ActionStale() | ActionOutcomeUnknown():
+            # Whatever the target said, the log can only record that the outcome is unknown;
+            # reconcile then finds out, so nothing is retried on a guess.
+            reason = f"outcome could not be stored: {problem}"
+            return ActionOutcomeUnknown, {"key": probe.key, "reason": reason}
+        case ReconcileResolved():
+            return ReconcileResolved, {"key": probe.key, "outcome": Outcome.STILL_UNKNOWN}
+        case _:
+            raise ValueError(f"{cls.__name__} cannot be stored: {problem}")
 
 
 class Worker:
@@ -223,9 +260,12 @@ class Worker:
     ) -> Event | None:
         """Append one event; return it once it is in the log, or None.
 
-        On a version conflict the log is re-folded. If the effect is gone, or `retry`
-        is off, give up; otherwise the same result is appended at the new version.
+        A result that would not survive the event codec is replaced by the matching
+        error result first (see ``_storable``). On a version conflict the log is re-folded.
+        If the effect is gone, or `retry` is off, give up; otherwise the same result is
+        appended at the new version.
         """
+        cls, fields = _storable(cls, fields)
         epoch = self._held().epoch
         current = state
         for _ in range(MAX_CONFLICT_RETRIES):

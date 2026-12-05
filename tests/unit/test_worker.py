@@ -2,15 +2,18 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+import jsonschema
 import pytest
 
 from sluice.approvals.decide import decide
+from sluice.core.codec import encode_event
 from sluice.core.effects import SetTimer
 from sluice.core.events import (
     ActionCommitted,
     ActionDispatched,
     ActionOutcomeUnknown,
     ActionRejected,
+    ActionsPrepared,
     ActionStale,
     ModelFailed,
     ModelReplied,
@@ -19,12 +22,24 @@ from sluice.core.events import (
     TimerFired,
     ToolReturned,
 )
-from sluice.core.model import ActionState, Decision, Level, Outcome, TaskStatus, ToolCall, ToolSpec
+from sluice.core.model import (
+    JSON,
+    Action,
+    ActionState,
+    Decision,
+    Level,
+    Outcome,
+    TaskStatus,
+    ToolCall,
+    ToolSpec,
+)
 from sluice.core.step import fold
 from sluice.models.base import ModelError
 from sluice.models.scripted import ScriptedModel
 from sluice.store.base import Lease
 from sluice.store.memory import MemoryStore
+from sluice.tools import Absent, ReconcileResult, ToolDef
+from sluice.tools.mcp import _schema_validator
 from sluice.worker.pump import LEASE_MARGIN_MS, Worker
 from tests.unit.fakes import TASK, World, reply
 
@@ -422,3 +437,107 @@ def test_a_run_that_fails_releases_its_lease() -> None:
     assert world.store.lease(TASK) is None
     state = world.worker(model, worker_id="w2").run(TASK)
     assert state.status is TaskStatus.DONE
+
+
+def stored_events_encode(world: World) -> bool:
+    for se in world.store.read(TASK):
+        encode_event(se.event)
+    return True
+
+
+NUMBER_SCHEMA: dict[str, JSON] = {
+    "type": "object",
+    "properties": {"ref": {"type": "string"}, "n": {"type": "number"}},
+    "required": ["ref", "n"],
+}
+
+
+class NumberTarget:
+    """A jsonschema-validated write, as an MCP server's tool is."""
+
+    def __init__(self) -> None:
+        self.commits: list[str] = []
+
+    def target(self, args: dict[str, JSON]) -> str | None:
+        return f"num:{args['ref']}"
+
+    def read_version(self, target_ref: str) -> str | None:
+        return "0"
+
+    def execute(self, action: Action, key: str) -> str:
+        self.commits.append(key)
+        return "set"
+
+    def reconcile(self, action: Action, key: str, since_dispatch_ms: int) -> ReconcileResult:
+        return Absent()
+
+
+def number_world() -> tuple[World, NumberTarget]:
+    target = NumberTarget()
+    definition = ToolDef(
+        "set_number",
+        Level.WRITE,
+        "Set a number.",
+        NUMBER_SCHEMA,
+        _schema_validator(jsonschema.Draft202012Validator(NUMBER_SCHEMA)),
+        target,
+    )
+    world = World(extra_specs=(definition.spec,))
+    world.registry.register(definition)
+    return world, target
+
+
+def test_a_model_reply_that_cannot_be_stored_becomes_model_failed() -> None:
+    world, target = number_world()
+    nan_call = ToolCall("c1", "set_number", {"ref": "a", "n": float("nan")})
+    state = world.worker(ScriptedModel([reply(calls=[nan_call])])).run(TASK)
+    assert state.status is TaskStatus.FAILED
+    (failed,) = [e for e in world.events() if isinstance(e, ModelFailed)]
+    assert failed.reason.startswith("model reply could not be stored: ")
+    assert not [e for e in world.events() if isinstance(e, ModelReplied)]
+    assert target.commits == []
+    assert stored_events_encode(world)
+
+
+def test_nan_args_of_a_jsonschema_write_reaching_prepare_become_prepare_failed() -> None:
+    world, target = number_world()
+    nan_call = ToolCall("c1", "set_number", {"ref": "a", "n": float("nan")})
+    # A reply already in the log (the memory store does not encode) reaches prepare.
+    world.store.append_external(
+        TASK, ModelReplied("r1", 1, f"{TASK}:1:0", "", (nan_call,), 1, 1), expected_version=1
+    )
+    world.worker(ScriptedModel([reply("gave up")])).run(TASK)
+    (failed,) = [e for e in world.events() if isinstance(e, PrepareFailed)]
+    assert failed.reason.startswith("prepared actions could not be stored: ")
+    assert not [e for e in world.events() if isinstance(e, ActionsPrepared)]
+    assert world.approval_sink.requests == []
+    assert target.commits == []
+
+
+def test_tool_output_that_cannot_be_stored_becomes_an_error_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = World()
+    monkeypatch.setattr(world.registry, "call_read", lambda call: "bad \ud83d text")
+    model = ScriptedModel([reply(calls=[READ]), reply("ok")])
+    state = world.worker(model).run(TASK)
+    assert state.status is TaskStatus.DONE
+    (returned,) = [e for e in world.events() if isinstance(e, ToolReturned)]
+    assert not returned.ok
+    assert returned.content.startswith("tool output could not be stored: ")
+    assert stored_events_encode(world)
+
+
+def test_a_write_outcome_that_cannot_be_stored_stays_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = World()
+    model = ScriptedModel([reply(calls=[WRITE]), reply("written")])
+    worker = to_approval(world, model)
+    approve(world)
+    monkeypatch.setattr(world.registry, "execute", lambda action, key: "done \ud83d")
+    worker.run(TASK)
+    (unknown,) = [e for e in world.events() if isinstance(e, ActionOutcomeUnknown)]
+    assert unknown.reason.startswith("outcome could not be stored: ")
+    assert not [e for e in world.events() if isinstance(e, ActionCommitted)]
+    assert stored_events_encode(world)
