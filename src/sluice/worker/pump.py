@@ -454,10 +454,11 @@ class Worker:
         if marker is None:
             return False
         self._fire("after_dispatch")
-        if not self._may_call(marker.at):
+        refusal = self._refuse_call(effect, marker.at)
+        if refusal is not None:
             # The action stays DISPATCHED: the next pass records it as unknown and
             # reconciles it, so a call that starts too late is never made at all.
-            self._outcome(span, "dispatch_window_missed")
+            self._outcome(span, refusal)
             return True
         cls: type[Any]
         fields: dict[str, Any]
@@ -478,18 +479,31 @@ class Worker:
         self._emit(self.last_state, eid, cls, key=effect.key, **fields)
         return False
 
-    def _may_call(self, dispatched_at: int) -> bool:
-        """Whether the external call may still start after the marker written at ``dispatched_at``.
+    def _refuse_call(self, effect: ExecuteAction, dispatched_at: int) -> str | None:
+        """Say why the call must not start after the marker written at ``dispatched_at``.
 
         ``Absent`` is trusted from ``dispatched_at + execute_timeout_ms + LEASE_MARGIN_MS``,
         so the call must start within ``LEASE_MARGIN_MS`` of the marker, and the lease
-        must outlast the call's whole timeout.
+        must outlast the call's whole timeout. The approval is checked again as of the
+        marker, since a pause before the marker may have outlasted it.
+
+        Returns:
+            The span outcome naming the refusal, or None when the call may start.
         """
         now = self._clock.now_ms()
-        return (
-            now - dispatched_at <= LEASE_MARGIN_MS
-            and now + self._cfg.execute_timeout_ms <= self._held().expires_at
+        if (
+            now - dispatched_at > LEASE_MARGIN_MS
+            or now + self._cfg.execute_timeout_ms > self._held().expires_at
+        ):
+            return "dispatch_window_missed"
+        reason = verify_execution(
+            registry=self._approvals,
+            cfg=self._cfg,
+            effect=effect,
+            now_ms=dispatched_at,
+            authorize=self._authorize,
         )
+        return None if reason is None else "approval_invalid_at_dispatch"
 
     def _outcome(self, span: Span | None, outcome: str) -> None:
         set_attribute(span, "sluice.outcome", outcome)

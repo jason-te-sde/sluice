@@ -541,3 +541,25 @@ def test_a_write_outcome_that_cannot_be_stored_stays_unknown(
     assert unknown.reason.startswith("outcome could not be stored: ")
     assert not [e for e in world.events() if isinstance(e, ActionCommitted)]
     assert stored_events_encode(world)
+
+
+def test_marker_written_after_the_approval_expired_skips_the_call() -> None:
+    world = World()
+    model = ScriptedModel([reply(calls=[WRITE]), reply("written")])
+    to_approval(world, model)
+    approve(world, ttl_ms=1_000)
+
+    def pause(point: str, worker: Worker) -> None:
+        if point == "before_dispatch":
+            world.clock.now += 1_500
+
+    state = world.worker(model, worker_id="w2", hook=pause).run(TASK)
+    assert world.target.commits == []
+    assert isinstance(world.events()[-1], ActionDispatched)
+    assert state.action_states == (ActionState.DISPATCHED,)
+    (dispatched,) = [e for e in world.events() if isinstance(e, ActionDispatched)]
+    world.clock.now = dispatched.at + world.cfg.execute_timeout_ms + LEASE_MARGIN_MS
+    state = world.worker(model, worker_id="w3").run(TASK)
+    assert state.status is TaskStatus.AWAITING_APPROVAL
+    assert world.target.commits == []
+    assert len(world.approval_sink.requests) == 2
