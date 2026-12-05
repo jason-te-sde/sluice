@@ -141,3 +141,15 @@ def test_fold_equals_incremental_steps() -> None:
         replied("t1:3:0", "fin"),
     ]
     assert fold("t1", events, cfg) == run(cfg, *events)
+
+
+def test_repeated_call_id_in_one_reply_gets_an_error_result_and_no_effect() -> None:
+    s = run(cfg, submitted("t1", "hi", tools=SPECS))
+    calls = [call("dup", "search"), call("dup", "search", {"q": "other"})]
+    s, fx = step(s, replied("t1:1:0", calls=calls), cfg)
+    assert [type(e) for e in fx] == [CallTool]
+    assert s.pending == ("dup",)
+    assert s.messages[-1] == Message("tool", "duplicate call id: dup", call_id="dup", is_error=True)
+    s, fx = step(s, returned(fx[0].effect_id, "r1"), cfg)
+    assert [type(e) for e in fx] == [CallModel]
+    assert [type(e) for e in s.outstanding.values()] == [CallModel]

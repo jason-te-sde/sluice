@@ -180,7 +180,12 @@ def _route_calls(state: TaskState, calls: tuple[ToolCall, ...], cfg: KernelConfi
     effects: list[Effect] = []
     writes: list[ToolCall] = []
     pending: list[str] = []
+    seen: set[str] = set()
     for tc in calls:
+        if tc.call_id in seen:
+            state = _with_tool_message(state, tc.call_id, f"duplicate call id: {tc.call_id}", True)
+            continue
+        seen.add(tc.call_id)
         if tc.tool not in levels:
             state = _with_tool_message(state, tc.call_id, f"unknown tool: {tc.tool}", True)
         elif tc.args_error is not None:
