@@ -460,6 +460,7 @@ class Worker:
             # reconciles it, so a call that starts too late is never made at all.
             self._outcome(span, refusal)
             return True
+        # Nothing between the clock check in _refuse_call and the call may block.
         cls: type[Any]
         fields: dict[str, Any]
         try:
@@ -482,20 +483,16 @@ class Worker:
     def _refuse_call(self, effect: ExecuteAction, dispatched_at: int) -> str | None:
         """Say why the call must not start after the marker written at ``dispatched_at``.
 
-        ``Absent`` is trusted from ``dispatched_at + execute_timeout_ms + LEASE_MARGIN_MS``,
-        so the call must start within ``LEASE_MARGIN_MS`` of the marker, and the lease
-        must outlast the call's whole timeout. The approval is checked again as of the
-        marker, since a pause before the marker may have outlasted it.
+        First the approval is checked again as of the marker, since a pause before the
+        marker may have outlasted it. That check reads the approval registry, so it may
+        stall; the clock check therefore comes last, with no I/O between it and the call.
+        ``Absent`` is trusted only after ``dispatched_at + execute_timeout_ms +
+        LEASE_MARGIN_MS``, so the call must start within ``LEASE_MARGIN_MS`` of the marker,
+        and the lease must outlast the call's whole timeout.
 
         Returns:
             The span outcome naming the refusal, or None when the call may start.
         """
-        now = self._clock.now_ms()
-        if (
-            now - dispatched_at > LEASE_MARGIN_MS
-            or now + self._cfg.execute_timeout_ms > self._held().expires_at
-        ):
-            return "dispatch_window_missed"
         reason = verify_execution(
             registry=self._approvals,
             cfg=self._cfg,
@@ -503,7 +500,15 @@ class Worker:
             now_ms=dispatched_at,
             authorize=self._authorize,
         )
-        return None if reason is None else "approval_invalid_at_dispatch"
+        if reason is not None:
+            return "approval_invalid_at_dispatch"
+        now = self._clock.now_ms()
+        if (
+            now - dispatched_at > LEASE_MARGIN_MS
+            or now + self._cfg.execute_timeout_ms > self._held().expires_at
+        ):
+            return "dispatch_window_missed"
+        return None
 
     def _outcome(self, span: Span | None, outcome: str) -> None:
         set_attribute(span, "sluice.outcome", outcome)

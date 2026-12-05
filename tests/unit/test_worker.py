@@ -6,6 +6,7 @@ import jsonschema
 import pytest
 
 from sluice.approvals.decide import decide
+from sluice.approvals.records import ApprovalRecord
 from sluice.core.codec import encode_event
 from sluice.core.effects import SetTimer
 from sluice.core.events import (
@@ -563,3 +564,23 @@ def test_marker_written_after_the_approval_expired_skips_the_call() -> None:
     assert state.status is TaskStatus.AWAITING_APPROVAL
     assert world.target.commits == []
     assert len(world.approval_sink.requests) == 2
+
+
+def test_a_slow_approval_lookup_after_the_marker_skips_the_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = World()
+    model = ScriptedModel([reply(calls=[WRITE]), reply("written")])
+    to_approval(world, model)
+    approve(world)
+    lookup = world.approvals.get
+
+    def slow_get(approval_id: str) -> ApprovalRecord | None:
+        world.clock.now += 5_000  # a stalled database round trip
+        return lookup(approval_id)
+
+    monkeypatch.setattr(world.approvals, "get", slow_get)
+    state = world.worker(model, worker_id="w2").run(TASK)
+    assert world.target.commits == []
+    assert isinstance(world.events()[-1], ActionDispatched)
+    assert state.action_states == (ActionState.DISPATCHED,)
