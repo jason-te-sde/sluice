@@ -23,7 +23,7 @@ Other rules:
 
 ### What the simulator changed
 
-- **Request binding was added after a replay.** The first design bound approvals to the plan hash only. With a task that proposes a byte-identical plan twice, the simulator showed a replayed earlier approval authorizing the second proposal, so one human approval ran two executions (seed 125 red). Decisions now carry `request_id` and the check is R2's last clause.
+- **Request binding was added after a replay.** The first design bound approvals to the plan hash only. With a task that proposes a byte-identical plan twice, the simulator showed a replayed earlier approval authorizing the second proposal, so one human approval ran two executions. The history shows it as a commit that makes the simulator fail the approval-binding invariant ("test(sim): require each decision to answer its own request") followed by the fix ("fix(core): bind each approval decision to the request it answers"). In the current tree, the `no_request_binding` flaw, which removes the request check, is caught by R2 in the flaw suite. Decisions now carry `request_id` and the check is R2's last clause.
 - **Idempotency keys moved from the plan hash to the proposal.** Keys derived from the plan hash collide when a task proposes the same plan twice. Keys are now `H(task_id, PrepareActions effect id, index)`, assigned when the actions are prepared and carried through modified approvals and remainder re-approvals. They are still deterministic under replay.
 
 ## Consequences

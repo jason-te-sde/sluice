@@ -27,7 +27,7 @@ uv run pytest -q
 
 `scripts/clean_clone.sh` clones the checkout into a temporary directory and runs these three lines from this file, and CI does the same on every push.
 
-The example runs one task in memory with no network. A scripted model reads a ticket and proposes two writes; the script prints the approval card with its plan hash, approves it, runs the task to `DONE` and prints the audit trail:
+The example runs one task in memory with no network. A scripted model reads a ticket and proposes two writes; the script prints the approval card with its plan hash, approves it, runs the task to `DONE` and prints the audit trail (abridged here; the script prints every event):
 
 ```
 task is AWAITING_APPROVAL; nothing has been written yet
@@ -70,7 +70,7 @@ src/sluice/
 An approval covers a plan, an ordered list of writes. Each action is bound to the target version read from the target system at proposal time, so a plan that went stale is voided and re-proposed instead of executed.
 
 - The approval binds to `plan_hash`, an HMAC over the canonical JSON of every action's `tool`, `args`, `target_ref` and `target_version`. Hashing the arguments pins the exact content the human saw.
-- The approval also binds to the specific `RequestApproval` it answers (`request_id`). This is the primary guard against a replayed approval: the simulator found that without it, a replayed approval for an identical plan could authorize a second execution (seed 125 was red before the fix and green after).
+- The approval also binds to the specific `RequestApproval` it answers (`request_id`). This is the primary guard against a replayed approval: without it, a replayed approval for an identical plan could authorize a second execution, and the simulator found this gap during development: its history shows a commit that makes the simulator fail the approval-binding invariant ("test(sim): require each decision to answer its own request") followed by the fix ("fix(core): bind each approval decision to the request it answers"). In the current tree, the `no_request_binding` flaw, which removes the request check, is caught by R2 in the flaw suite.
 - Before every write, the worker checks the approval record outside the event log: it exists, is not expired or revoked, hashes to the plan, holds this exact action, and the approver may run that tool.
 - Idempotency keys are assigned per proposal as `H(task_id, PrepareActions effect id, index)`. Modified approvals and remainder re-approvals carry them forward. The simulator found that keys derived from the plan hash collide when a task proposes the same plan twice.
 

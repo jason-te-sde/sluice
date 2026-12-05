@@ -56,7 +56,7 @@ What stays with the human: a card that is approved without being read. sluice sh
 
 A stored approval message, replayed later, must not authorize anything new. The checks, in order of importance:
 
-- The decision carries the `request_id` of the request it answers. The kernel ignores a decision for any request that is not the outstanding one. This is the primary guard. Without it, the simulator showed a replayed approval for an identical plan authorizing a second execution (seed 125).
+- The decision carries the `request_id` of the request it answers. The kernel ignores a decision for any request that is not the outstanding one. This is the primary guard. Without it, a replayed approval for an identical plan could authorize a second execution; the seeded simulator found this gap during development, and the history shows the failing-invariant commit ("test(sim): require each decision to answer its own request") followed by the fix ("fix(core): bind each approval decision to the request it answers"). In the current tree the `no_request_binding` flaw, which removes the check, is caught by R2 in the flaw suite.
 - The `plan_hash` HMAC ties the decision to the exact content, so a replay cannot authorize a different plan, and an edit by anyone without the key cannot produce a matching hash.
 - Expiry bounds the window in which an approval is usable at all, and it is checked at execution time by the wall clock. A decision after its own expiry is ignored.
 - Each approval record binds a specific action at a specific index, so an action cannot be swapped for another one with the same tool.
@@ -66,7 +66,7 @@ A stored approval message, replayed later, must not authorize anything new. The 
 - **Generation.** The operator generates at least 16 random bytes. `KernelConfig` refuses a shorter key and names the length.
 - **Storage.** The key is supplied to `KernelConfig` by the application, for example from a secret manager. sluice reads no key from the environment on its own, and the key is never stored in the event log, the approval records, spans or error messages.
 - **Use.** The kernel hashes plans with it when actions are prepared, and the worker recomputes the hash from the approval record at execution time. Anyone who holds the key can mint a matching hash, so the key must be held only by the processes that run workers and the approval service.
-- **Rotation.** v0.1 has no key versioning. Hashes are not stored under a key id, so a plan hash recorded under an old key does not match a recomputation under a new one. Approvals outstanding at a rotation therefore fail the execution-time check, and the action is refused instead of executed. Rotate while no task is awaiting approval or executing, or accept that those tasks are refused and re-proposed. Key versioning is future work.
+- **Rotation.** v0.1 has no key versioning. Hashes are not stored under a key id, so a plan hash recorded under an old key does not match a recomputation under a new one. Approvals outstanding at a rotation therefore fail the execution-time check, and the action is refused instead of executed (`test_verify_rejects_records_signed_with_a_rotated_key`). Rotate while no task is awaiting approval or executing, or accept that those tasks are refused and re-proposed. Key versioning is future work.
 - **Compromise.** Treat the key as the approval authority. If it leaks, rotate, and review the log for actions whose hashes were minted outside the approval path.
 
 ## The at-most-once boundary

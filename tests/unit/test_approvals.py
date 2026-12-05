@@ -242,6 +242,17 @@ def test_verify_passes_for_matching_record() -> None:
     )
 
 
+def test_verify_rejects_records_signed_with_a_rotated_key() -> None:
+    record, effect = _record_and_effect()
+    registry = MemoryApprovals()
+    registry.put(record)
+    rotated = KernelConfig(binding_key=b"another-key-16-by")
+    reason = verify_execution(
+        registry=registry, cfg=rotated, effect=effect, now_ms=999, authorize=_allow
+    )
+    assert reason == "hash mismatch"
+
+
 def _missing(r: ApprovalRecord, e: ExecuteAction) -> tuple[ApprovalRecord | None, ExecuteAction]:
     return None, e
 
