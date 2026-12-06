@@ -91,7 +91,19 @@ Details: [0004](docs/design/0004-reconcile-before-retry.md). The boundary of the
 
 ## Benchmarks
 
-Apple M2, 16 GB, local Postgres 17.10; one worker; the Postgres store opens a connection per operation. Full tables, method, machine state and deviations: [`docs/benchmarks/results.md`](docs/benchmarks/results.md).
+One worker; the Postgres store opens a connection per operation. Full tables, method, machine state and deviations: [`docs/benchmarks/results.md`](docs/benchmarks/results.md).
+
+On Linux, a DigitalOcean c-4 Droplet (4 dedicated vCPUs), at v0.1.0:
+
+| Measure | Result |
+| --- | --- |
+| Crash drill: 200 SIGKILLs at random moments, three-action plans, injected timeouts | 200 of 200 tasks DONE, 600 commits, 0 duplicate commits, 205 reconcile resolutions |
+| Seeded simulator soak, R1 to R8 after every event | 5,000 seeds clean, plus the hook-point and step-budget sweeps |
+| Recovery, lease acquired to first append, local Postgres 17.12, 50 trials per size | p50 21.5 ms at 10 events, 27.0 ms at 100, 83.0 ms at 1,000 |
+| Recovery, same measure, worker on the c-4 and a DigitalOcean Managed PostgreSQL 17.12 over TLS | p50 86.4 ms at 10 events, 96.2 ms at 100, 160.8 ms at 1,000; 150 of 150 trials completed |
+| Live model contract test, OpenAI-compatible adapter | tool loop passed on DeepSeek V4 Flash via DigitalOcean serverless inference |
+
+On an Apple M2, 16 GB, local Postgres 17.10, first pass:
 
 | Measure | Result |
 | --- | --- |
@@ -121,7 +133,7 @@ The per-step and throughput figures are dominated by the connection opened for e
   A flaw counts as caught when some seed breaks one of the invariants listed for it.
 
 - **Real Postgres.** The integration tests run the store contract against Postgres and SIGKILL a worker process at a seeded point, then resume it.
-- **Model contract tests** share one suite across the Anthropic and OpenAI-compatible adapters; the live API runs only in the nightly job.
+- **Model contract tests** share one suite across the Anthropic and OpenAI-compatible adapters. The live tests call real APIs and skip without keys; the OpenAI-compatible one has passed against DeepSeek V4 Flash on DigitalOcean serverless inference.
 
 ## Documentation
 

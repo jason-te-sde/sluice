@@ -1,0 +1,67 @@
+{
+  "benchmark": "throughput",
+  "environment": {
+    "cpu_count": 4,
+    "git_sha": "995a0461997964afa518f3eeb0ec5b11a701fd97",
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.39",
+    "postgres": "17.12 (Ubuntu 17.12-1.pgdg24.04+1)",
+    "python": "3.12.14"
+  },
+  "parameters": {
+    "kernel_max_steps": 20000,
+    "max_seconds": 60.0,
+    "max_steps_per_run": 20000,
+    "task_counts": [
+      1,
+      10,
+      100
+    ],
+    "turn": "Worker.run(task, max_effects=1), tasks in round-robin order"
+  },
+  "results": [
+    {
+      "elapsed_s": 60.07915067800059,
+      "events_expected": 737,
+      "events_in_log": 737,
+      "steps": 736,
+      "steps_per_s": 12.250506068979833,
+      "stopped_by": "time",
+      "tasks": 1,
+      "turn_ms": {
+        "n": 736,
+        "p50": 82.336431,
+        "p99": 126.949469
+      }
+    },
+    {
+      "elapsed_s": 60.03758896799991,
+      "events_expected": 1300,
+      "events_in_log": 1300,
+      "steps": 1290,
+      "steps_per_s": 21.486539052851892,
+      "stopped_by": "time",
+      "tasks": 10,
+      "turn_ms": {
+        "n": 1290,
+        "p50": 46.847736,
+        "p99": 59.784546
+      }
+    },
+    {
+      "elapsed_s": 60.00608610600011,
+      "events_expected": 1638,
+      "events_in_log": 1638,
+      "steps": 1538,
+      "steps_per_s": 25.63073347731994,
+      "stopped_by": "time",
+      "tasks": 100,
+      "turn_ms": {
+        "n": 1538,
+        "p50": 38.692178,
+        "p99": 45.527611
+      }
+    }
+  ],
+  "seed": 0,
+  "started_at_utc": "2026-12-05T23:57:26+00:00"
+}

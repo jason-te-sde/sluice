@@ -1,0 +1,7 @@
+command: SLUICE_SOAK_SEEDS=5000 uv run pytest tests/sim -m soak -q -p no:cacheprovider
+commit: 995a0461997964afa518f3eeb0ec5b11a701fd97
+started_utc: 2026-12-06T00:00:27Z
+machine: DigitalOcean c-4 (see docs/benchmarks/results.md, Linux section)
+output:
+....                                                                     [100%]
+4 passed, 56 deselected in 1273.56s (0:21:13)
