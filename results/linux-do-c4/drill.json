@@ -1,0 +1,1447 @@
+{
+  "benchmark": "drill",
+  "environment": {
+    "cpu_count": 4,
+    "git_sha": "995a0461997964afa518f3eeb0ec5b11a701fd97",
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.39",
+    "postgres": "17.12 (Ubuntu 17.12-1.pgdg24.04+1)",
+    "python": "3.12.14"
+  },
+  "parameters": {
+    "execute_timeout_ms": 200,
+    "kill_delay_ms_range": [
+      50,
+      400
+    ],
+    "lease_ttl_ms": 1500,
+    "plan": [
+      "set_field",
+      "set_field",
+      "create_object"
+    ],
+    "timeout_after_commit_rate": 0.1,
+    "timeout_before_commit_rate": 0.05,
+    "trials": 200
+  },
+  "results": {
+    "commits_total": 600,
+    "commits_without_dispatch": 0,
+    "duplicate_commits": 0,
+    "duplicate_keys": [],
+    "kill_delay_ms": {
+      "n": 200,
+      "p50": 224.43461336705067,
+      "p99": 397.20028663438984
+    },
+    "kills_after_task_finished": 0,
+    "reconcile_resolutions": 205,
+    "tasks_done": 200,
+    "tasks_not_done": {},
+    "trials": [
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 319.0108821509217,
+        "seed": 0,
+        "task": "drill-1a2484a3a21-0",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 122.273027509065,
+        "seed": 1,
+        "task": "drill-1a2484a3a21-1",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 212.59974657893227,
+        "seed": 2,
+        "task": "drill-1a2484a3a21-2",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 165.10515317959187,
+        "seed": 3,
+        "task": "drill-1a2484a3a21-3",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 239.6903138419521,
+        "seed": 4,
+        "task": "drill-1a2484a3a21-4",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 100.75861679192245,
+        "seed": 5,
+        "task": "drill-1a2484a3a21-5",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 345.7849925237238,
+        "seed": 6,
+        "task": "drill-1a2484a3a21-6",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 104.69870103180159,
+        "seed": 7,
+        "task": "drill-1a2484a3a21-7",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 375.5273811194235,
+        "seed": 8,
+        "task": "drill-1a2484a3a21-8",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 224.43461336705067,
+        "seed": 9,
+        "task": "drill-1a2484a3a21-9",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 97.06503244563649,
+        "seed": 10,
+        "task": "drill-1a2484a3a21-10",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 295.6015002437498,
+        "seed": 11,
+        "task": "drill-1a2484a3a21-11",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 197.4741464889547,
+        "seed": 12,
+        "task": "drill-1a2484a3a21-12",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 220.6344674524573,
+        "seed": 13,
+        "task": "drill-1a2484a3a21-13",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 283.729342433026,
+        "seed": 14,
+        "task": "drill-1a2484a3a21-14",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 395.78739902958085,
+        "seed": 15,
+        "task": "drill-1a2484a3a21-15",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 224.1690509939305,
+        "seed": 16,
+        "task": "drill-1a2484a3a21-16",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 215.3730319364003,
+        "seed": 17,
+        "task": "drill-1a2484a3a21-17",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 99.68622333966489,
+        "seed": 18,
+        "task": "drill-1a2484a3a21-18",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 217.70404197121354,
+        "seed": 19,
+        "task": "drill-1a2484a3a21-19",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 338.42532596247145,
+        "seed": 20,
+        "task": "drill-1a2484a3a21-20",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 207.24172787772068,
+        "seed": 21,
+        "task": "drill-1a2484a3a21-21",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 96.60897759409688,
+        "seed": 22,
+        "task": "drill-1a2484a3a21-22",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 87.1434945294806,
+        "seed": 23,
+        "task": "drill-1a2484a3a21-23",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 306.3527326471639,
+        "seed": 24,
+        "task": "drill-1a2484a3a21-24",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 237.6912240283325,
+        "seed": 25,
+        "task": "drill-1a2484a3a21-25",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 352.48172858027226,
+        "seed": 26,
+        "task": "drill-1a2484a3a21-26",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 184.0382099820562,
+        "seed": 27,
+        "task": "drill-1a2484a3a21-27",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 178.50841247296617,
+        "seed": 28,
+        "task": "drill-1a2484a3a21-28",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 325.8043125344468,
+        "seed": 29,
+        "task": "drill-1a2484a3a21-29",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 354.8414923229982,
+        "seed": 30,
+        "task": "drill-1a2484a3a21-30",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 89.55319296612834,
+        "seed": 31,
+        "task": "drill-1a2484a3a21-31",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 178.95166493829453,
+        "seed": 32,
+        "task": "drill-1a2484a3a21-32",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 200.17924479529646,
+        "seed": 33,
+        "task": "drill-1a2484a3a21-33",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 387.21743907468743,
+        "seed": 34,
+        "task": "drill-1a2484a3a21-34",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 254.20500640686714,
+        "seed": 35,
+        "task": "drill-1a2484a3a21-35",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 104.95313255388245,
+        "seed": 36,
+        "task": "drill-1a2484a3a21-36",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 388.29080064243993,
+        "seed": 37,
+        "task": "drill-1a2484a3a21-37",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 319.40544942092214,
+        "seed": 38,
+        "task": "drill-1a2484a3a21-38",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 126.05522618012192,
+        "seed": 39,
+        "task": "drill-1a2484a3a21-39",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 136.64293281983106,
+        "seed": 40,
+        "task": "drill-1a2484a3a21-40",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 322.4359043257229,
+        "seed": 41,
+        "task": "drill-1a2484a3a21-41",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 324.97056899203267,
+        "seed": 42,
+        "task": "drill-1a2484a3a21-42",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 248.70804763172822,
+        "seed": 43,
+        "task": "drill-1a2484a3a21-43",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 297.62422394007825,
+        "seed": 44,
+        "task": "drill-1a2484a3a21-44",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 276.2648481489858,
+        "seed": 45,
+        "task": "drill-1a2484a3a21-45",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 292.3210664672119,
+        "seed": 46,
+        "task": "drill-1a2484a3a21-46",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 82.0574272940693,
+        "seed": 47,
+        "task": "drill-1a2484a3a21-47",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 384.0485313009744,
+        "seed": 48,
+        "task": "drill-1a2484a3a21-48",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 177.79397827397435,
+        "seed": 49,
+        "task": "drill-1a2484a3a21-49",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 173.3922075025552,
+        "seed": 50,
+        "task": "drill-1a2484a3a21-50",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 228.55351210385345,
+        "seed": 51,
+        "task": "drill-1a2484a3a21-51",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 121.96560879002688,
+        "seed": 52,
+        "task": "drill-1a2484a3a21-52",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 297.50283851882574,
+        "seed": 53,
+        "task": "drill-1a2484a3a21-53",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 256.4868807718538,
+        "seed": 54,
+        "task": "drill-1a2484a3a21-54",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 92.92253658071621,
+        "seed": 55,
+        "task": "drill-1a2484a3a21-55",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 285.8603552532711,
+        "seed": 56,
+        "task": "drill-1a2484a3a21-56",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 130.65002414792738,
+        "seed": 57,
+        "task": "drill-1a2484a3a21-57",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 253.28494293668302,
+        "seed": 58,
+        "task": "drill-1a2484a3a21-58",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 246.69085586556534,
+        "seed": 59,
+        "task": "drill-1a2484a3a21-59",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 267.22633653341205,
+        "seed": 60,
+        "task": "drill-1a2484a3a21-60",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 91.79157613747725,
+        "seed": 61,
+        "task": "drill-1a2484a3a21-61",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 129.51775577688812,
+        "seed": 62,
+        "task": "drill-1a2484a3a21-62",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 214.58984409248166,
+        "seed": 63,
+        "task": "drill-1a2484a3a21-63",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 212.01763999434107,
+        "seed": 64,
+        "task": "drill-1a2484a3a21-64",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 361.18986670030733,
+        "seed": 65,
+        "task": "drill-1a2484a3a21-65",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 135.52666649032665,
+        "seed": 66,
+        "task": "drill-1a2484a3a21-66",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 199.3841874771793,
+        "seed": 67,
+        "task": "drill-1a2484a3a21-67",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 258.4546545303026,
+        "seed": 68,
+        "task": "drill-1a2484a3a21-68",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 103.83887282359505,
+        "seed": 69,
+        "task": "drill-1a2484a3a21-69",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 223.65230129409136,
+        "seed": 70,
+        "task": "drill-1a2484a3a21-70",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 203.47790701695686,
+        "seed": 71,
+        "task": "drill-1a2484a3a21-71",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 166.11264358713768,
+        "seed": 72,
+        "task": "drill-1a2484a3a21-72",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 343.8698752822624,
+        "seed": 73,
+        "task": "drill-1a2484a3a21-73",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 87.28863588965754,
+        "seed": 74,
+        "task": "drill-1a2484a3a21-74",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 54.95417546527312,
+        "seed": 75,
+        "task": "drill-1a2484a3a21-75",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 371.69962998254266,
+        "seed": 76,
+        "task": "drill-1a2484a3a21-76",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 225.35388695957118,
+        "seed": 77,
+        "task": "drill-1a2484a3a21-77",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 94.12890401265908,
+        "seed": 78,
+        "task": "drill-1a2484a3a21-78",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 329.393832198274,
+        "seed": 79,
+        "task": "drill-1a2484a3a21-79",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 261.3813548069395,
+        "seed": 80,
+        "task": "drill-1a2484a3a21-80",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 136.27537369491216,
+        "seed": 81,
+        "task": "drill-1a2484a3a21-81",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 329.501357572538,
+        "seed": 82,
+        "task": "drill-1a2484a3a21-82",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 253.8863689755614,
+        "seed": 83,
+        "task": "drill-1a2484a3a21-83",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 342.30287467570366,
+        "seed": 84,
+        "task": "drill-1a2484a3a21-84",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 242.42013128217806,
+        "seed": 85,
+        "task": "drill-1a2484a3a21-85",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 243.52167254554791,
+        "seed": 86,
+        "task": "drill-1a2484a3a21-86",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 119.28976261692745,
+        "seed": 87,
+        "task": "drill-1a2484a3a21-87",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 375.5042889710533,
+        "seed": 88,
+        "task": "drill-1a2484a3a21-88",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 338.0026076888148,
+        "seed": 89,
+        "task": "drill-1a2484a3a21-89",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 83.9103826073493,
+        "seed": 90,
+        "task": "drill-1a2484a3a21-90",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 89.38307908909586,
+        "seed": 91,
+        "task": "drill-1a2484a3a21-91",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 132.36020561511498,
+        "seed": 92,
+        "task": "drill-1a2484a3a21-92",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 279.5945799066511,
+        "seed": 93,
+        "task": "drill-1a2484a3a21-93",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 187.29590520052508,
+        "seed": 94,
+        "task": "drill-1a2484a3a21-94",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 104.99148099085363,
+        "seed": 95,
+        "task": "drill-1a2484a3a21-95",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 245.41488863375739,
+        "seed": 96,
+        "task": "drill-1a2484a3a21-96",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 395.16395466987836,
+        "seed": 97,
+        "task": "drill-1a2484a3a21-97",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 164.4778991611002,
+        "seed": 98,
+        "task": "drill-1a2484a3a21-98",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 260.3441017282373,
+        "seed": 99,
+        "task": "drill-1a2484a3a21-99",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 194.38542138720317,
+        "seed": 100,
+        "task": "drill-1a2484a3a21-100",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 310.07858437515864,
+        "seed": 101,
+        "task": "drill-1a2484a3a21-101",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 274.48732374872844,
+        "seed": 102,
+        "task": "drill-1a2484a3a21-102",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 90.63479092799551,
+        "seed": 103,
+        "task": "drill-1a2484a3a21-103",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 131.49831293080143,
+        "seed": 104,
+        "task": "drill-1a2484a3a21-104",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 210.74090173599478,
+        "seed": 105,
+        "task": "drill-1a2484a3a21-105",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 355.42474135564515,
+        "seed": 106,
+        "task": "drill-1a2484a3a21-106",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 296.84222022901304,
+        "seed": 107,
+        "task": "drill-1a2484a3a21-107",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 204.64936869333084,
+        "seed": 108,
+        "task": "drill-1a2484a3a21-108",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 220.58424706006195,
+        "seed": 109,
+        "task": "drill-1a2484a3a21-109",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 258.3191657120466,
+        "seed": 110,
+        "task": "drill-1a2484a3a21-110",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 177.22221913367144,
+        "seed": 111,
+        "task": "drill-1a2484a3a21-111",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 123.2056324691015,
+        "seed": 112,
+        "task": "drill-1a2484a3a21-112",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 136.60816114213725,
+        "seed": 113,
+        "task": "drill-1a2484a3a21-113",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 175.8517583015912,
+        "seed": 114,
+        "task": "drill-1a2484a3a21-114",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 168.56808051054057,
+        "seed": 115,
+        "task": "drill-1a2484a3a21-115",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 327.4847909861691,
+        "seed": 116,
+        "task": "drill-1a2484a3a21-116",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 232.70060850157657,
+        "seed": 117,
+        "task": "drill-1a2484a3a21-117",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 130.49945546963772,
+        "seed": 118,
+        "task": "drill-1a2484a3a21-118",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 138.56459017200888,
+        "seed": 119,
+        "task": "drill-1a2484a3a21-119",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 297.4903981491267,
+        "seed": 120,
+        "task": "drill-1a2484a3a21-120",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 339.6779389830055,
+        "seed": 121,
+        "task": "drill-1a2484a3a21-121",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 310.306990573781,
+        "seed": 122,
+        "task": "drill-1a2484a3a21-122",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 185.79979343993253,
+        "seed": 123,
+        "task": "drill-1a2484a3a21-123",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 314.6939088682865,
+        "seed": 124,
+        "task": "drill-1a2484a3a21-124",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 281.8849126199518,
+        "seed": 125,
+        "task": "drill-1a2484a3a21-125",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 236.26486116412482,
+        "seed": 126,
+        "task": "drill-1a2484a3a21-126",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 196.64778029392602,
+        "seed": 127,
+        "task": "drill-1a2484a3a21-127",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 271.483819039489,
+        "seed": 128,
+        "task": "drill-1a2484a3a21-128",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 127.47203538138558,
+        "seed": 129,
+        "task": "drill-1a2484a3a21-129",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 310.8807591544317,
+        "seed": 130,
+        "task": "drill-1a2484a3a21-130",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 263.963638535663,
+        "seed": 131,
+        "task": "drill-1a2484a3a21-131",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 207.80311615405927,
+        "seed": 132,
+        "task": "drill-1a2484a3a21-132",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 304.0091641129658,
+        "seed": 133,
+        "task": "drill-1a2484a3a21-133",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 78.2345185050332,
+        "seed": 134,
+        "task": "drill-1a2484a3a21-134",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 352.70515281312953,
+        "seed": 135,
+        "task": "drill-1a2484a3a21-135",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 386.42123797562533,
+        "seed": 136,
+        "task": "drill-1a2484a3a21-136",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 146.10840785791902,
+        "seed": 137,
+        "task": "drill-1a2484a3a21-137",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 123.98340166544182,
+        "seed": 138,
+        "task": "drill-1a2484a3a21-138",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 302.0217496679469,
+        "seed": 139,
+        "task": "drill-1a2484a3a21-139",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 191.42113432191357,
+        "seed": 140,
+        "task": "drill-1a2484a3a21-140",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 341.79395490548745,
+        "seed": 141,
+        "task": "drill-1a2484a3a21-141",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 385.2968109479542,
+        "seed": 142,
+        "task": "drill-1a2484a3a21-142",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 203.02059277262123,
+        "seed": 143,
+        "task": "drill-1a2484a3a21-143",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 149.53915329776322,
+        "seed": 144,
+        "task": "drill-1a2484a3a21-144",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 62.03476486771663,
+        "seed": 145,
+        "task": "drill-1a2484a3a21-145",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 250.19061403216648,
+        "seed": 146,
+        "task": "drill-1a2484a3a21-146",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 262.4396538000859,
+        "seed": 147,
+        "task": "drill-1a2484a3a21-147",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 267.40886352996336,
+        "seed": 148,
+        "task": "drill-1a2484a3a21-148",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 144.4752885566279,
+        "seed": 149,
+        "task": "drill-1a2484a3a21-149",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 99.03356050121229,
+        "seed": 150,
+        "task": "drill-1a2484a3a21-150",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 89.64091706380532,
+        "seed": 151,
+        "task": "drill-1a2484a3a21-151",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 191.42269929737606,
+        "seed": 152,
+        "task": "drill-1a2484a3a21-152",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 266.0995779409525,
+        "seed": 153,
+        "task": "drill-1a2484a3a21-153",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 321.6731494115895,
+        "seed": 154,
+        "task": "drill-1a2484a3a21-154",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 329.02778121497795,
+        "seed": 155,
+        "task": "drill-1a2484a3a21-155",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 173.05407489174908,
+        "seed": 156,
+        "task": "drill-1a2484a3a21-156",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 67.39918669460353,
+        "seed": 157,
+        "task": "drill-1a2484a3a21-157",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 324.0779916268587,
+        "seed": 158,
+        "task": "drill-1a2484a3a21-158",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 277.4612887739821,
+        "seed": 159,
+        "task": "drill-1a2484a3a21-159",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 326.69879676598714,
+        "seed": 160,
+        "task": "drill-1a2484a3a21-160",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 82.69119679615025,
+        "seed": 161,
+        "task": "drill-1a2484a3a21-161",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 338.1063482209288,
+        "seed": 162,
+        "task": "drill-1a2484a3a21-162",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 222.97725507838092,
+        "seed": 163,
+        "task": "drill-1a2484a3a21-163",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 280.2833547487642,
+        "seed": 164,
+        "task": "drill-1a2484a3a21-164",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 140.4663716899119,
+        "seed": 165,
+        "task": "drill-1a2484a3a21-165",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 208.76215093835594,
+        "seed": 166,
+        "task": "drill-1a2484a3a21-166",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 338.63709043543685,
+        "seed": 167,
+        "task": "drill-1a2484a3a21-167",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 188.1168557741635,
+        "seed": 168,
+        "task": "drill-1a2484a3a21-168",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 397.39624090899554,
+        "seed": 169,
+        "task": "drill-1a2484a3a21-169",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 243.10888970537093,
+        "seed": 170,
+        "task": "drill-1a2484a3a21-170",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 230.03229685170388,
+        "seed": 171,
+        "task": "drill-1a2484a3a21-171",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 51.13016469882994,
+        "seed": 172,
+        "task": "drill-1a2484a3a21-172",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 368.0816278598944,
+        "seed": 173,
+        "task": "drill-1a2484a3a21-173",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 397.9268918677426,
+        "seed": 174,
+        "task": "drill-1a2484a3a21-174",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 384.0957915749977,
+        "seed": 175,
+        "task": "drill-1a2484a3a21-175",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 140.59247133769242,
+        "seed": 176,
+        "task": "drill-1a2484a3a21-176",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 358.8505108133535,
+        "seed": 177,
+        "task": "drill-1a2484a3a21-177",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 86.99797953543211,
+        "seed": 178,
+        "task": "drill-1a2484a3a21-178",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 208.432856244478,
+        "seed": 179,
+        "task": "drill-1a2484a3a21-179",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 302.4785102852016,
+        "seed": 180,
+        "task": "drill-1a2484a3a21-180",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 397.20028663438984,
+        "seed": 181,
+        "task": "drill-1a2484a3a21-181",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 345.0908076250562,
+        "seed": 182,
+        "task": "drill-1a2484a3a21-182",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 61.8373269916124,
+        "seed": 183,
+        "task": "drill-1a2484a3a21-183",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 322.6757677374886,
+        "seed": 184,
+        "task": "drill-1a2484a3a21-184",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 200.59118519417646,
+        "seed": 185,
+        "task": "drill-1a2484a3a21-185",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 366.3366875911663,
+        "seed": 186,
+        "task": "drill-1a2484a3a21-186",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 141.67056433579756,
+        "seed": 187,
+        "task": "drill-1a2484a3a21-187",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 312.40770277855955,
+        "seed": 188,
+        "task": "drill-1a2484a3a21-188",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 128.01762289358976,
+        "seed": 189,
+        "task": "drill-1a2484a3a21-189",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 140.2511810204524,
+        "seed": 190,
+        "task": "drill-1a2484a3a21-190",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 179.19140606430614,
+        "seed": 191,
+        "task": "drill-1a2484a3a21-191",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 245.0461915098372,
+        "seed": 192,
+        "task": "drill-1a2484a3a21-192",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 146.36092456485778,
+        "seed": 193,
+        "task": "drill-1a2484a3a21-193",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 304.9967074234494,
+        "seed": 194,
+        "task": "drill-1a2484a3a21-194",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 170.6780397328215,
+        "seed": 195,
+        "task": "drill-1a2484a3a21-195",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 168.30501580454825,
+        "seed": 196,
+        "task": "drill-1a2484a3a21-196",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 135.7569930440059,
+        "seed": 197,
+        "task": "drill-1a2484a3a21-197",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 379.071792485512,
+        "seed": 198,
+        "task": "drill-1a2484a3a21-198",
+        "worker_b_exit": 0
+      },
+      {
+        "finished_before_kill": false,
+        "kill_delay_ms": 354.4722238998964,
+        "seed": 199,
+        "task": "drill-1a2484a3a21-199",
+        "worker_b_exit": 0
+      }
+    ],
+    "trials_failed": 0,
+    "trials_requested": 200
+  },
+  "seed": 0,
+  "started_at_utc": "2026-12-05T22:19:13+00:00"
+}

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Benchmarks: a Linux pass at v0.1.0 on a DigitalOcean c-4 Droplet. It re-runs the crash drill on the current worker (200 kills, 0 duplicate commits) and adds recovery, per-step overhead and throughput on Linux, a recovery row against a managed PostgreSQL over TLS, and a 5,000-seed simulator soak.
+- The OpenAI-compatible live contract test passed against DeepSeek V4 Flash on DigitalOcean serverless inference.
+
 ## 0.1.0
 
 First release.

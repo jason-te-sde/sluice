@@ -2,6 +2,8 @@
 
 Measured with the method in [`protocol.md`](protocol.md). Every number below is copied from the JSON in `results/` as measured, unrounded. No completed run was filtered or repeated.
 
+There are two passes. Sections 1 to 4 are the first pass, on an Apple M2. The [Linux pass](#linux-digitalocean-c-4) ran on a DigitalOcean c-4 Droplet at `995a046` (v0.1.0), after the worker fixes in the last method note, and adds a recovery row against a managed PostgreSQL, a 5,000-seed simulator soak and a live model contract test.
+
 ## Environment
 
 | Item | Value |
@@ -142,7 +144,249 @@ after:
 - Recovery (a) includes about 230 ms of process start and imports; (b) is replay plus the first append. The step counts in throughput match the events in the database for every task count.
 - A p99 over 50 samples is the largest sample. The recovery (a) p99 of 513.398 ms at 10 events is one slow trial, kept.
 - In the machine-state blocks, process names other than system services are generalized ("desktop app", "command-line process"). The %CPU and load figures are as recorded.
-- The worker's execute window changed after these measurements: the call must now start within 1_000 ms of its dispatch marker, and `Absent` is trusted only after `dispatched_at + execute_timeout_ms + 1_000`. The timed parts of recovery, step overhead and throughput dispatch no write, so that path does not touch their numbers. The crash drill does dispatch writes; it will be re-run on the next measurement pass. Separately, the worker now encodes and decodes each result event once before appending it; recovery and throughput run through the worker, and that cost was not in the measured runs.
+- The worker's execute window changed after these measurements: the call must now start within 1_000 ms of its dispatch marker, and `Absent` is trusted only after `dispatched_at + execute_timeout_ms + 1_000`. The timed parts of recovery, step overhead and throughput dispatch no write, so that path does not touch their numbers. The crash drill does dispatch writes; it was re-run at `995a046` in the [Linux pass](#linux-digitalocean-c-4). Separately, the worker now encodes and decodes each result event once before appending it; recovery and throughput run through the worker, and that cost was not in the measured runs.
+
+## Linux (DigitalOcean c-4)
+
+The second pass: the same protocol and commands, at `995a046` (v0.1.0), on a DigitalOcean CPU-Optimized Droplet. The result JSON is in `results/linux-do-c4/`.
+
+| Item | Value |
+| --- | --- |
+| machine | DigitalOcean CPU-Optimized Droplet `c-4`: 4 dedicated vCPUs, 8 GB, region sfo2 |
+| cpu | Intel Xeon Platinum 8168 @ 2.70GHz, KVM guest, 1 thread per core |
+| os | Ubuntu 24.04.5 LTS, kernel 6.8.0-149-generic |
+| python | 3.12.14 |
+| postgres | 17.12 (Ubuntu 17.12-1.pgdg24.04+1), from `scripts/pgtest.sh` on the same machine |
+| platform | Linux-6.8.0-149-generic-x86_64-with-glibc2.39 |
+| cpu_count | 4 |
+| git_sha | 995a0461997964afa518f3eeb0ec5b11a701fd97 |
+
+| Benchmark | Started (UTC) | Commit |
+| --- | --- | --- |
+| drill | 2026-12-05T22:19:13+00:00 | 995a0461997964afa518f3eeb0ec5b11a701fd97 |
+| recovery | 2026-12-05T22:29:57+00:00 | 995a0461997964afa518f3eeb0ec5b11a701fd97 |
+| step_overhead | 2026-12-05T23:56:06+00:00 | 995a0461997964afa518f3eeb0ec5b11a701fd97 |
+| throughput | 2026-12-05T23:57:26+00:00 | 995a0461997964afa518f3eeb0ec5b11a701fd97 |
+| simulator soak, 5,000 seeds | 2026-12-06T00:00:27+00:00 | 995a0461997964afa518f3eeb0ec5b11a701fd97 |
+| recovery, managed PostgreSQL | 2026-12-06T00:21:42+00:00 | 995a0461997964afa518f3eeb0ec5b11a701fd97 |
+
+### Crash drill (Linux)
+
+The same drill as section 4, now with the current worker: the execute window timed from the call, the approval re-check after the marker and the clock-only check last.
+
+| Measure | Value |
+| --- | --- |
+| Trials | 200 |
+| Trials failed | 0 |
+| Workers already finished when killed | 0 |
+| Tasks DONE | 200 |
+| Tasks not DONE (by status) | {} |
+| Total commits | 600 |
+| Duplicate commits | 0 |
+| Commits without a dispatched key | 0 |
+| Reconcile resolutions in task logs | 205 |
+
+### Recovery time (Linux)
+
+Milliseconds. (a) spawn to first append; (b) lease acquired to first append. p99 over 50 trials is the largest trial.
+
+| Log events | Trials done / failed | (a) p50 | (a) p99 | (b) p50 | (b) p99 |
+| --- | --- | --- | --- | --- | --- |
+| 10 | 50 / 0 | 313.946987 | 339.904689 | 21.521696 | 31.661678 |
+| 100 | 50 / 0 | 319.443361 | 354.108927 | 26.980826 | 34.035337 |
+| 1000 | 50 / 0 | 391.783437 | 420.730115 | 83.026301 | 90.061801 |
+
+### Recovery time with a managed PostgreSQL (Linux)
+
+Worker processes on the same c-4; the database is a DigitalOcean Managed PostgreSQL cluster (PostgreSQL 17.12, `db-s-1vcpu-1gb`: one node, 1 vCPU, 1 GB, region sfo2), reached over the VPC private network with TLS (`sslmode=require`). The store opens a new TLS connection for every operation. This row departs from the protocol's "Database" rule on purpose: the database is not on the benchmark machine.
+
+Milliseconds, as in the local table. The result JSON is `results/linux-do-c4/recovery-managed-pg.json`.
+
+| Log events | Trials done / failed | (a) p50 | (a) p99 | (b) p50 | (b) p99 |
+| --- | --- | --- | --- | --- | --- |
+| 10 | 50 / 0 | 494.887317 | 646.380584 | 86.403822 | 178.964265 |
+| 100 | 50 / 0 | 498.730147 | 650.23074 | 96.163288 | 206.886712 |
+| 1000 | 50 / 0 | 577.731294 | 712.284141 | 160.832007 | 215.778597 |
+
+Against the local cluster on the same Droplet, (b) p50 is higher by 64.882126 ms at 10 events, 69.182462 ms at 100 and 77.805706 ms at 1,000. That is of the order of the connection cost in the probe described in the method notes below (p50 41.096 ms per connection to the managed cluster, 4.520 ms locally), with at least two store operations between the lease and the first append. The run took 11_020 s, most of it building the 1,000-event logs before their trials.
+
+### Per-step overhead (Linux)
+
+Microseconds, 10_000 events per store. Step is the same code in both stores.
+
+| Store | Operation | n | p50 | p99 |
+| --- | --- | --- | --- | --- |
+| Postgres 17 | step | 10000 | 166.507 | 362.491 |
+| Postgres 17 | append | 10000 | 7346.518 | 8760.248 |
+| Postgres 17 | step + append | 10000 | 7509.716 | 8951.097 |
+| MemoryStore | step | 10000 | 86.094 | 177.016 |
+| MemoryStore | append | 10000 | 139.958 | 578.262 |
+| MemoryStore | step + append | 10000 | 227.027 | 734.698 |
+
+### Throughput (Linux)
+
+One worker, Postgres, round-robin by one effect per turn. Turn latency in ms.
+
+| Tasks | Steps | Elapsed (s) | Steps/s | Stopped by | Turn p50 | Turn p99 | Events in log / expected |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 736 | 60.07915067800059 | 12.250506068979833 | time | 82.336431 | 126.949469 | 737 / 737 |
+| 10 | 1290 | 60.03758896799991 | 21.486539052851892 | time | 46.847736 | 59.784546 | 1300 / 1300 |
+| 100 | 1538 | 60.00608610600011 | 25.63073347731994 | time | 38.692178 | 45.527611 | 1638 / 1638 |
+
+### Simulator soak (Linux)
+
+`SLUICE_SOAK_SEEDS=5000 uv run pytest tests/sim -m soak -q` runs the four soak tests in `tests/sim/test_soak.py`: seeds 0 to 4,999 in the default fault profile, which must break none of R1 to R8 (checked after every append); 50 seeds with a 4-step budget and 200 seeds with a pause at every worker hook point, under the same rule; and 50 seeds that must fire every fault kind.
+
+| Measure | Value |
+| --- | --- |
+| Tests | 4 passed, 56 deselected |
+| Wall time | 1273.56 s |
+
+The output is in `results/linux-do-c4/soak.txt`.
+
+### Live model contract test
+
+`tests/live` run against DigitalOcean serverless inference (`https://inference.do-ai.run/v1`) through `OpenAICompatAdapter`, model `deepseek-v4-flash-0731`, on 2026-12-05 at 22:11 UTC, from the Apple M2. The test asks for a tool call, checks that the model calls `get_time`, sends back a tool result and checks that the final answer is not empty.
+
+| Test | Result |
+| --- | --- |
+| `test_openai_compat_tool_loop` | passed |
+| `test_anthropic_tool_loop` | skipped (no Anthropic key in that run) |
+
+### Machine state (Linux)
+
+Crash drill:
+
+```
+date_utc: 2026-12-05T22:19:12Z
+waits: 0 x 60s
+ 22:19:12 up 1 min,  1 user,  load average: 0.87, 0.28, 0.10
+%CPU COMMAND
+12.0 postgres
+ 5.8 systemd
+ 5.7 apt-get
+ 0.5 dbus-daemon
+ 0.5 sshd
+after:
+ 22:29:57 up 12 min,  3 users,  load average: 0.70, 0.61, 0.37
+```
+
+Recovery:
+
+```
+date_utc: 2026-12-05T22:29:57Z
+waits: 0 x 60s
+ 22:29:57 up 12 min,  3 users,  load average: 0.70, 0.61, 0.37
+%CPU COMMAND
+ 2.7 postgres
+ 0.9 systemd
+ 0.1 rcu_preempt
+ 0.0 dbus-daemon
+ 0.0 systemd-journal
+after:
+ 23:56:06 up  1:38,  4 users,  load average: 0.57, 0.86, 0.99
+```
+
+Per-step overhead:
+
+```
+date_utc: 2026-12-05T23:56:06Z
+waits: 0 x 60s
+ 23:56:06 up  1:38,  4 users,  load average: 0.57, 0.86, 0.99
+%CPU COMMAND
+ 3.5 postgres
+ 0.1 rcu_preempt
+ 0.1 systemd
+ 0.1 fwupd
+ 0.0 kworker/0:2-events
+after:
+ 23:57:25 up  1:39,  3 users,  load average: 1.17, 1.00, 1.03
+```
+
+Throughput:
+
+```
+date_utc: 2026-12-05T23:57:25Z
+waits: 0 x 60s
+ 23:57:25 up  1:39,  3 users,  load average: 1.17, 1.00, 1.03
+%CPU COMMAND
+ 3.5 postgres
+ 0.1 rcu_preempt
+ 0.1 systemd
+ 0.1 fwupd
+ 0.0 kworker/3:2-mm_percpu_wq
+after:
+ 00:00:27 up  1:42,  3 users,  load average: 1.10, 1.08, 1.06
+```
+
+Simulator soak:
+
+```
+date_utc: 2026-12-06T00:00:27Z
+waits: 0 x 60s
+ 00:00:27 up  1:42,  3 users,  load average: 1.10, 1.08, 1.06
+%CPU COMMAND
+ 3.6 postgres
+ 0.1 rcu_preempt
+ 0.1 systemd
+ 0.0 fwupd
+ 0.0 kworker/3:2-events
+after:
+ 00:21:41 up  2:04,  2 users,  load average: 1.00, 1.00, 1.00
+```
+
+Recovery, managed PostgreSQL:
+
+```
+date_utc: 2026-12-06T00:21:41Z
+waits: 0 x 60s
+ 00:21:41 up  2:04,  2 users,  load average: 1.00, 1.00, 1.00
+%CPU COMMAND
+ 0.1 rcu_preempt
+ 0.0 systemd
+ 0.0 kworker/1:2-events
+ 0.0 fwupd
+ 0.0 kworker/1:1-events
+after:
+ 03:25:21 up  5:07,  2 users,  load average: 0.57, 0.54, 0.55
+```
+
+Supplementary per-step overhead at `1b6eee7` (see the method notes):
+
+```
+date_utc: 2026-12-06T03:25:44Z
+waits: 0 x 60s
+ 03:25:44 up  5:08,  1 user,  load average: 0.41, 0.51, 0.54
+%CPU COMMAND
+ 8.0 postgres
+ 1.0 systemd-resolve
+ 0.1 rcu_preempt
+ 0.0 systemd
+ 0.0 kworker/1:2-events
+after:
+ 03:27:22 up  5:09,  2 users,  load average: 0.94, 0.66, 0.59
+```
+
+### Method notes (Linux)
+
+- Order: crash drill first, because it is the benchmark whose path the worker fixes changed, then recovery, per-step overhead, throughput, the soak and the managed-PostgreSQL recovery, one at a time. Every run started on the first load check (0 waits). One Postgres cluster from `scripts/pgtest.sh` served the four local benchmarks, as the protocol says; it was stopped before the soak, which uses no database.
+- Setup: Postgres 17 from the PostgreSQL apt repository, with the packaged cluster stopped and disabled; Python 3.12.14 installed by uv; `uv sync --locked`; the benchmarks ran as a non-root user. Automatic apt updates were stopped before the runs. The `apt-get` entry in the crash drill's machine-state block is the last setup step.
+- Deviation from the protocol: on Linux the machine-state command is `ps -Ao pcpu,comm --sort=-pcpu | head -6`, because procps reads `-r` as "running processes only", not "sort by CPU". `%CPU` is the process's average over its lifetime, as on macOS. Process names on the Droplet are system services and are shown unchanged.
+- Every timing in this pass is higher than in the Apple M2 pass. To separate the machine from the code, the per-step benchmark also ran at `1b6eee7`, the commit of the M2 per-step run, on the same Droplet right after the managed-PostgreSQL run, with a fresh `scripts/pgtest.sh` cluster (`results/linux-do-c4/supplementary/step_overhead-1b6eee7.json`):
+
+  | Store | Operation | n | p50 | p99 |
+  | --- | --- | --- | --- | --- |
+  | Postgres 17 | step | 10000 | 168.651 | 373.256 |
+  | Postgres 17 | append | 10000 | 8885.375 | 18827.592 |
+  | Postgres 17 | step + append | 10000 | 9064.26 | 18971.433 |
+  | MemoryStore | step | 10000 | 87.185 | 178.255 |
+  | MemoryStore | append | 10000 | 140.67 | 301.838 |
+  | MemoryStore | step + append | 10000 | 227.528 | 464.204 |
+
+  The kernel step costs the same at both commits on this machine (p50 168.651 against 166.507 µs in the Postgres run, 87.185 against 86.094 µs in the MemoryStore run) and two to three times its cost on the M2 (51.167 and 39.375 µs). The step's gap to the M2 therefore comes from the machine, not from the code changes between the commits. Recovery and throughput also include the worker's per-event encode and decode added after the M2 runs (last note of the first pass); this run does not separate that cost.
+- The driver's 2-hour time limit around the recovery run was lifted while it was still building logs (outside the timed window), because an estimate put the finish close to the limit; the run finished on its own in 86 minutes. The managed-PostgreSQL run had a 10-hour limit.
+- Before the managed-PostgreSQL run, two probes ran on the same Droplet while the local recovery was building logs (not part of the protocol): opening a connection and running `SELECT 1`, 20 times each, took p50 41.096 ms against the managed cluster and p50 4.520 ms against the local cluster; building one 100-event recovery log took 16.9 s against the managed cluster and 3.9 s locally. The probe's task is still in the managed database; the recovery run builds its own tasks under new ids.
+- Recovery (a) on Linux includes about 300 ms of process start and imports.
 
 ## How to reproduce
 
