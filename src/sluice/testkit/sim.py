@@ -39,9 +39,9 @@ from sluice.approvals.decide import ApprovalMismatch, decide
 from sluice.approvals.records import MemoryApprovals
 from sluice.core.canon import plan_hash
 from sluice.core.config import KernelConfig
-from sluice.core.effects import Effect, Finish, Notify, RequestApproval, SetTimer
+from sluice.core.effects import Effect, ExecuteAction, Finish, Notify, RequestApproval, SetTimer
 from sluice.core.events import ApprovalDecided, Cancelled, Event, Submitted
-from sluice.core.model import TERMINAL, Action, Decision, TaskStatus
+from sluice.core.model import TERMINAL, Action, ActionState, Decision, TaskStatus
 from sluice.core.state import TaskState
 from sluice.core.step import fold, step
 from sluice.store.base import StoredEvent
@@ -50,7 +50,7 @@ from sluice.testkit.invariants import ApproverDecision, FoldFn, Violation, check
 from sluice.testkit.mockext import Commit, ExecFault, MockExternal
 from sluice.testkit.reactive import ReactiveModel
 from sluice.tools import ToolRegistry
-from sluice.worker.pump import UNSTORABLE, Worker
+from sluice.worker.pump import UNSTORABLE, EventIdConflict, Worker
 
 TASK_ID = "sim-task"
 REFS = ("a", "b", "c")
@@ -83,6 +83,7 @@ FAULTS = (
     "cancel",
     "index_lag",
     "timeout_lands_late",
+    "squat_event_id",
 )
 
 type StepFn = Callable[[TaskState, Event, KernelConfig], tuple[TaskState, tuple[Effect, ...]]]
@@ -144,6 +145,10 @@ class SimConfig:
             against the approval record can refuse it. Drawn from its own random stream.
         p_late_approval: Chance that an approval reaches the log after it expired.
         p_cancel: Chance per round that the task is cancelled.
+        p_squat_event_id: Chance, at each ``after_append`` hook, that ignorable decisions are
+            appended from outside under the ids the worker will give the dispatch marker
+            and the commit of the next pending write. Drawn from its own random stream. It
+            ends the run (the worker stops on the clash), so it is off by default.
         p_repeat_plan: Chance that a write turn repeats an earlier write batch byte-identically.
         index_lag_ms: How long a created object stays invisible to search. It is longer
             than the worker's ABSENT window (``execute_timeout_ms + LEASE_MARGIN_MS``), so
@@ -173,6 +178,7 @@ class SimConfig:
     p_rebound_replay: float = 0.5
     p_late_approval: float = 0.05
     p_cancel: float = 0.01
+    p_squat_event_id: float = 0.0
     p_repeat_plan: float = 0.15
     index_lag_ms: int = 4_000
     lease_ttl_ms: int = 15_000
@@ -211,6 +217,7 @@ class SimResult:
         reconciles: Reconcile calls the target served.
         faults_fired: How often each fault was injected.
         summary: The task's summary when the run stopped (set once it finished).
+        stopped_by: The clash that stopped the run (an ``EventIdConflict``), or empty.
     """
 
     seed: int
@@ -221,6 +228,7 @@ class SimResult:
     reconciles: int
     faults_fired: Counter[str]
     summary: str
+    stopped_by: str = ""
 
 
 DEFAULT_COMPONENTS = Components()
@@ -264,6 +272,8 @@ class _Run:
         self.rng = random.Random(cfg.seed)
         self.pause_rng = random.Random(f"{cfg.seed}:pause_within_lease")
         self.rebound_rng = random.Random(f"{cfg.seed}:rebound_replay")
+        self.squat_rng = random.Random(f"{cfg.seed}:squat_event_id")
+        self.stopped_by = ""
         self.clock = VirtualClock(START_MS)
         self.kernel = KernelConfig(
             binding_key=BINDING_KEY,
@@ -377,6 +387,39 @@ class _Run:
             self.faults["pause_within_lease"] += 1
             pause = self.pause_rng.randint(1, self.cfg.lease_ttl_ms - 1)
             self.clock.advance_to(self.clock.now_ms() + pause)
+        if point == "after_append" and self.squat_rng.random() < self.cfg.p_squat_event_id:
+            self._squat(worker)
+
+    def _squat(self, worker: Worker) -> None:
+        """Take, from outside, the ids of the next pending write's marker and commit."""
+        state = worker.last_state
+        target = next(
+            (
+                e
+                for e in state.outstanding.values()
+                if isinstance(e, ExecuteAction)
+                and e.index < len(state.action_states)
+                and state.action_states[e.index] is ActionState.PENDING
+            ),
+            None,
+        )
+        log = self._log()
+        # The worker's own append is the last stored event, so it carries the worker's epoch.
+        epoch = log[-1].epoch
+        if target is None or epoch <= 0:
+            return
+        ids = [
+            f"{target.effect_id}/{kind}/{epoch}" for kind in ("ActionDispatched", "ActionCommitted")
+        ]
+        if any(se.event.event_id in ids for se in log):
+            return
+        self.faults["squat_event_id"] += 1
+        now = self.clock.now_ms()
+        for n, event_id in enumerate(ids):
+            squat = ApprovalDecided(
+                event_id, now, "squat", "squat", Decision.REJECT, "squat", "squatter", now
+            )
+            self.store.append_external(TASK_ID, squat, expected_version=len(log) + n)
 
     def _takeover(self) -> None:
         """The paused worker's lease runs out; a second worker takes the task over."""
@@ -387,6 +430,8 @@ class _Run:
             other.run(TASK_ID, max_effects=TAKEOVER_EFFECTS)
         except SimulatedCrash:
             self._past_lease()
+        except EventIdConflict as exc:
+            self.stopped_by = str(exc)
         finally:
             self.nested = False
         self._record(other)
@@ -521,6 +566,11 @@ class _Run:
             self.current = self._worker()
             self._record(worker)
             return True
+        except EventIdConflict as exc:
+            # The host stops a task whose log has an id clash; nothing else runs it.
+            self.stopped_by = str(exc)
+            self._record(worker)
+            return True
         self._record(worker)
         return len(self._log()) > before or len(self.inbox.delivered) > delivered
 
@@ -532,6 +582,7 @@ class _Run:
             status in TERMINAL
             or status is TaskStatus.NEEDS_ATTENTION
             or self.state.version >= self.cfg.max_events
+            or bool(self.stopped_by)
         )
 
     def _round(self) -> bool:
@@ -568,6 +619,7 @@ class _Run:
             reconciles=self.external.reconciles,
             faults_fired=self.faults,
             summary=self.state.summary,
+            stopped_by=self.stopped_by,
         )
 
 

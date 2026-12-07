@@ -119,6 +119,25 @@ def _storable(cls: type[Any], fields: dict[str, Any]) -> tuple[type[Any], dict[s
             raise ValueError(f"{cls.__name__} cannot be stored: {problem}")
 
 
+class EventIdConflict(Exception):  # noqa: N818
+    """The log holds another event under an id the worker derived for one of its own.
+
+    Worker event ids are predictable, so an event appended from outside under such an id
+    must not be taken for the worker's own write. The run stops, its lease is released,
+    and the host decides what happens to the task.
+    """
+
+    def __init__(self, task_id: str, event_id: str, found: str) -> None:
+        """Record the task, the contested id and what holds it."""
+        super().__init__(
+            f"task {task_id}: event id {event_id!r} is held by {found}, not by the event "
+            "this worker appended; the run stopped"
+        )
+        self.task_id = task_id
+        self.event_id = event_id
+        self.found = found
+
+
 class Worker:
     """Runs one task's effects while holding a fenced lease.
 

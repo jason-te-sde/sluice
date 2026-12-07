@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -10,7 +10,7 @@ import pytest
 from sluice.approvals.decide import decide
 from sluice.approvals.records import ApprovalRecord
 from sluice.core.codec import encode_event
-from sluice.core.effects import RequestApproval, SetTimer
+from sluice.core.effects import ExecuteAction, RequestApproval, SetTimer
 from sluice.core.events import (
     ActionCommitted,
     ActionDispatched,
@@ -19,6 +19,7 @@ from sluice.core.events import (
     ActionsPrepared,
     ActionStale,
     ApprovalDecided,
+    Event,
     ModelFailed,
     ModelReplied,
     PrepareFailed,
@@ -40,11 +41,11 @@ from sluice.core.model import (
 from sluice.core.step import fold
 from sluice.models.base import ModelError
 from sluice.models.scripted import ScriptedModel
-from sluice.store.base import EXTERNAL_EPOCH, Lease
+from sluice.store.base import EXTERNAL_EPOCH, DuplicateEvent, Lease
 from sluice.store.memory import MemoryStore
 from sluice.tools import Absent, ReconcileResult, ToolDef
 from sluice.tools.mcp import _schema_validator
-from sluice.worker.pump import LEASE_MARGIN_MS, Worker
+from sluice.worker.pump import LEASE_MARGIN_MS, EventIdConflict, Worker
 from tests.unit.fakes import TASK, World, reply
 
 READ = ToolCall("c1", "search", {"query": "x"})
@@ -636,6 +637,70 @@ def test_a_forged_absent_does_not_repeat_the_write(monkeypatch: pytest.MonkeyPat
     (refused,) = [e for e in world.events() if isinstance(e, ActionRejected)]
     assert refused.reason.startswith("approval invalid: already used")
     assert state.status is TaskStatus.NEEDS_ATTENTION
+
+
+def test_a_squatted_event_id_stops_the_run_instead_of_repeating_the_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = World()
+    model = ScriptedModel([reply(calls=[WRITE]), reply("written")])
+    executed: list[str] = []
+
+    def execute(action: Action, key: str) -> str:
+        executed.append(key)
+        return "set a"
+
+    monkeypatch.setattr(world.registry, "execute", execute)
+    to_approval(world, model)
+    approve(world)
+    state = fold(TASK, world.events(), world.cfg)
+    (eid,) = [k for k, e in state.outstanding.items() if isinstance(e, ExecuteAction)]
+    epoch = 2  # the first run held epoch 1, so the next lease is epoch 2
+    marker_id, commit_id = (
+        f"{eid}/{kind}/{epoch}" for kind in ("ActionDispatched", "ActionCommitted")
+    )
+    for n, event_id in enumerate((marker_id, commit_id)):
+        squat = ApprovalDecided(event_id, 1, "x", "no-such-request", Decision.REJECT, "s", "m", 2)
+        world.store.append_external(TASK, squat, expected_version=state.version + n)
+    conflict: EventIdConflict | None = None
+    try:
+        world.worker(model, worker_id="w2").run(TASK, max_effects=20)
+    except EventIdConflict as exc:
+        conflict = exc
+    assert executed == [], f"the worker wrote {len(executed)} times under one approval"
+    assert conflict is not None
+    assert conflict.event_id == marker_id
+    assert world.store.lease(TASK) is None
+
+
+class AckLostStore(MemoryStore):
+    """Stores one tool result, then reports its id as a duplicate.
+
+    That is what a client sees when it retries after a lost acknowledgement; the stored copy
+    carries an earlier timestamp than the retry.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.lost = 0
+
+    def append(
+        self, task_id: str, events: Sequence[Event], *, expected_version: int, epoch: int
+    ) -> int:
+        if self.lost or not any(isinstance(e, ToolReturned) for e in events):
+            return super().append(task_id, events, expected_version=expected_version, epoch=epoch)
+        self.lost += 1
+        earlier = [replace(e, at=e.at - 1) for e in events]
+        super().append(task_id, earlier, expected_version=expected_version, epoch=epoch)
+        raise DuplicateEvent(events[0].event_id)
+
+
+def test_a_duplicate_of_the_workers_own_event_is_accepted() -> None:
+    store = AckLostStore()
+    world = World(store=store)
+    state = world.worker(ScriptedModel([reply(calls=[READ]), reply("all done")])).run(TASK)
+    assert store.lost == 1
+    assert state.status is TaskStatus.DONE
 
 
 def test_marker_written_after_the_approval_expired_skips_the_call() -> None:
