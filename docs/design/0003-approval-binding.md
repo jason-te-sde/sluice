@@ -8,11 +8,12 @@ A human approves what the card shows. A write that runs afterwards must be that 
 
 ## Decision
 
-An approval covers a plan, an ordered list of actions. It is bound three ways.
+An approval covers a plan, an ordered list of actions. It is bound four ways.
 
 1. **To the content.** `plan_hash = HMAC-SHA256(key, canonical_json([body(a) for a in plan]))`, where the body of an action is `{tool, args, target_ref, target_version}`. The model-assigned `call_id` is not hashed. Canonical JSON has sorted keys, no whitespace, UTF-8 without escaping and no NaN, so the bytes read back from storage hash to the same value. Hashing the arguments pins exactly what was approved, and including `target_version` ties the approval to the state of the target when the plan was proposed.
 2. **To the request.** `ApprovalDecided` carries the `request_id` of the `RequestApproval` it answers, and the kernel ignores a decision whose `request_id` is not the outstanding request. This is the primary guard against a replayed approval.
-3. **To time and person.** The record carries an expiry and the approver. The worker checks, outside the event log and immediately before each write: the record exists, is not revoked, is not expired by the wall clock, still hashes to the plan under the current key, contains this exact action at this index, and the approver may run this tool (a callback supplied by the product layer).
+3. **To time and person.** The record carries an expiry and the approver. The worker checks, outside the event log and immediately before each write: the record exists, is not revoked, is not expired by the wall clock, answers the request whose decision the kernel accepted, still hashes to the plan under the current key, contains this exact action at this index, and the approver may run this tool (a callback supplied by the product layer).
+4. **To one use.** A grant, an approval and an action's index in its plan, authorizes one dispatch. The worker checks the log it read before writing its dispatch marker: the key never committed, no marker shows the grant used under another key, and a key dispatched before was found absent since by a reconcile a worker wrote. Markers record the grant they use.
 
 Other rules:
 
@@ -26,6 +27,7 @@ Other rules:
 ### What the simulator changed
 
 - **Request binding was added after a replay.** The first design bound approvals to the plan hash only. With a task that proposes a byte-identical plan twice, the simulator showed a replayed earlier approval authorizing the second proposal, so one human approval ran two executions. The history shows it as a commit that makes the simulator fail the approval-binding invariant ("test(sim): require each decision to answer its own request") followed by the fix ("fix(core): bind each approval decision to the request it answers"). In the current tree, the `no_request_binding` flaw, which removes the request check, is caught by R2 in the flaw suite. Decisions now carry `request_id` and the check is R2's last clause.
+- **The worker checks the record's request and a grant's single use.** Adversarial tests in a product built on sluice found that the kernel accepts a copy of an earlier decision whose `request_id` was rewritten to the open request, since the copy then answers it, and that a forged outcome-unknown plus `Absent` made the worker repeat a write. The record check and the single-use check (rules 3 and 4) close both at execution time, and `append_external` now admits only decisions and cancels. The simulator replays rebound copies (fault `rebound_replay`). Because these checks also stop the `blind_retry`, `replay_resends` and `no_request_binding` flaws on their own, those flaws now remove the checks as well, and separate tests show the real worker stopping them.
 - **Idempotency keys moved from the plan hash to the proposal.** Keys derived from the plan hash collide when a task proposes the same plan twice. Keys are now `H(task_id, PrepareActions effect id, index)`, assigned when the actions are prepared and carried through modified approvals and remainder re-approvals. They are still deterministic under replay.
 
 ## Consequences

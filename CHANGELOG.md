@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Security
+
+- `append_external` admits only `ApprovalDecided` and `Cancelled`, with checked field types and a lossless codec round trip; anything else raises `ExternalEventRefused` and stores nothing. Before, it took any kind, including the ones only a worker writes, and a badly typed field (such as a string `expires_at`) broke every later fold.
+- The worker checks that the approval record answers the request whose decision the kernel accepted. Before, a copy of an earlier decision with its `request_id` rewritten to the open request could authorize a second write of an identical plan.
+- Each approval grant (an approval and an action's index) is used once: a key is dispatched again only after a reconcile written by a worker found it absent. Before, an outcome-unknown and an `Absent` appended from outside made the worker repeat a write.
+- The worker accepts an event id already in the log only when it holds its own event (same epoch, equal apart from `at`); otherwise the run stops with `EventIdConflict`. Before, an event appended under a worker's predictable id passed for its dispatch marker or commit, and the write ran again on every loop.
+
+### Changed
+
+These break code built on 0.1.0:
+
+- `ExecuteAction` has a required `request_id`; `TaskState` has `approval_request_id`.
+- `verify_execution` takes a required `history` (the log read before the dispatch marker).
+- `append_external` raises `ExternalEventRefused` for anything but a well-typed decision or cancel.
+
+Compatible:
+
+- `ActionDispatched` records `approval_id` and `index`; markers written by 0.1.0 decode with `""` and `-1`.
+- Simulator: fault `rebound_replay` (on by default) and the `p_squat_event_id` profile, `SimResult.stopped_by`, flaws `unchecked_grant` and `trust_duplicate_event`, and `flaws.DEFENDED` for the flaws the real worker stops on its own.
+
+### Other
+
 - Benchmarks: a Linux pass at v0.1.0 on a DigitalOcean c-4 Droplet. It re-runs the crash drill on the current worker (200 kills, 0 duplicate commits) and adds recovery, per-step overhead and throughput on Linux, a recovery row against a managed PostgreSQL over TLS, and a 5,000-seed simulator soak.
 - The OpenAI-compatible live contract test passed against DeepSeek V4 Flash on DigitalOcean serverless inference.
 

@@ -1,6 +1,6 @@
 # sluice
 
-A durable agent runtime with a pure, replayable kernel. A write to an outside system runs only under a human approval bound to the exact plan and to the exact request it answers, and it runs at most once per intended action when workers crash, stall or lose their lease. Every one of those rules is checked after every event by a seeded fault-injection simulator, and eight deliberately broken variants each turn that simulator red.
+A durable agent runtime with a pure, replayable kernel. A write to an outside system runs only under a human approval bound to the exact plan and to the exact request it answers, and it runs at most once per intended action when workers crash, stall or lose their lease. Every one of those rules is checked after every event by a seeded fault-injection simulator, and ten deliberately broken variants each turn that simulator red.
 
 The invariants the simulator checks, in plain words:
 
@@ -70,7 +70,8 @@ src/sluice/
 An approval covers a plan, an ordered list of writes. Each action is bound to the target version read from the target system at proposal time, so a plan that went stale is voided and re-proposed instead of executed.
 
 - The approval binds to `plan_hash`, an HMAC over the canonical JSON of every action's `tool`, `args`, `target_ref` and `target_version`. Hashing the arguments pins the exact content the human saw.
-- The approval also binds to the specific `RequestApproval` it answers (`request_id`). This is the primary guard against a replayed approval: without it, a replayed approval for an identical plan could authorize a second execution, and the simulator found this gap during development: its history shows a commit that makes the simulator fail the approval-binding invariant ("test(sim): require each decision to answer its own request") followed by the fix ("fix(core): bind each approval decision to the request it answers"). In the current tree, the `no_request_binding` flaw, which removes the request check, is caught by R2 in the flaw suite.
+- The approval also binds to the specific `RequestApproval` it answers (`request_id`). This is the primary guard against a replayed approval: without it, a replayed approval for an identical plan could authorize a second execution, and the simulator found this gap during development: its history shows a commit that makes the simulator fail the approval-binding invariant ("test(sim): require each decision to answer its own request") followed by the fix ("fix(core): bind each approval decision to the request it answers"). In the current tree, the `no_request_binding` flaw, which removes the request check (and the worker's grant checks, which would stop it on their own), is caught by R2 in the flaw suite.
+- Before each write the worker also checks that the approval record answers the request whose decision the kernel accepted, and that the grant (the approval and the action's index) has not been used: a key is dispatched again only after a worker's reconcile found it absent. A worker's event ids are predictable, so an id already taken is accepted only when it holds the worker's own event; anything else stops the run. `append_external` admits only decisions and cancels, with checked field types.
 - Before every write, the worker checks the approval record outside the event log: it exists, is not expired or revoked, hashes to the plan, holds this exact action, and the approver may run that tool.
 - Idempotency keys are assigned per proposal as `H(task_id, PrepareActions effect id, index)`. Modified approvals and remainder re-approvals carry them forward. The simulator found that keys derived from the plan hash collide when a task proposes the same plan twice.
 
@@ -116,8 +117,8 @@ The per-step and throughput figures are dominated by the connection opened for e
 
 ## Tests
 
-- **Seeded simulator.** `src/sluice/testkit/sim.py` drives the real kernel, worker, store and approvals against a mock target system, with virtual time and two random streams derived from the seed, and checks R1 to R8 after every append. Faults: worker crash, a pause that outlasts the lease and a takeover, a pause within the lease (after the dispatch marker, or at every hook point in a stressed profile), timeout before and after the commit, a late-landing write, refusal, a concurrent change to the target, approval replay (to an old request and to an open request), late approval, cancel, search-index lag and a repeated plan. CI runs 500 seeds; the nightly run uses 5,000.
-- **Eight deliberate flaws.** Each broken variant lives in `src/sluice/testkit/flaws/` and must turn the simulator red on the invariant it targets (listed in `src/sluice/testkit/flaws/__init__.py` and `tests/flaws/test_flaws.py`):
+- **Seeded simulator.** `src/sluice/testkit/sim.py` drives the real kernel, worker, store and approvals against a mock target system, with virtual time and random streams derived from the seed, and checks R1 to R8 after every append. Faults: worker crash, a pause that outlasts the lease and a takeover, a pause within the lease (after the dispatch marker, or at every hook point in a stressed profile), timeout before and after the commit, a late-landing write, refusal, a concurrent change to the target, approval replay (to an old request and to an open request, sometimes with the request id rewritten to the open one), late approval, cancel, search-index lag, a repeated plan, and in a profile, event ids taken from outside. CI runs 500 seeds; the nightly run uses 5,000.
+- **Ten deliberate flaws.** Each broken variant lives in `src/sluice/testkit/flaws/` and must turn the simulator red on the invariant it targets (listed in `src/sluice/testkit/flaws/__init__.py` and `tests/flaws/test_flaws.py`):
 
   | Flaw | Caught by |
   | --- | --- |
@@ -129,8 +130,10 @@ The per-step and throughput figures are dominated by the connection opened for e
   | `ignore_cancel`: execute after a cancel | R8 |
   | `drop_tool_result`: a rejection loses its tool result | R5 |
   | `trust_search_index`: trust a lagging search index as "absent" | R1 |
+  | `unchecked_grant`: execute on any live record that matches the action | R2 |
+  | `trust_duplicate_event`: take an id already in the log for the worker's own event | R1 |
 
-  A flaw counts as caught when some seed breaks one of the invariants listed for it.
+  A flaw counts as caught when some seed breaks one of the invariants listed for it. The worker's grant checks stop `blind_retry`, `replay_resends` and `no_request_binding` on their own, so those flaws also remove the checks; `tests/flaws` shows the real worker refusing each of them with no invariant broken.
 
 - **Real Postgres.** The integration tests run the store contract against Postgres and SIGKILL a worker process at a seeded point, then resume it.
 - **Model contract tests** share one suite across the Anthropic and OpenAI-compatible adapters. The live tests call real APIs and skip without keys; the OpenAI-compatible one has passed against DeepSeek V4 Flash on DigitalOcean serverless inference.
