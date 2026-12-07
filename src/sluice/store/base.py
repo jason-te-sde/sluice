@@ -6,9 +6,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from sluice.core.events import Event, Submitted
+from sluice.core.events import ApprovalDecided, Cancelled, Event, Submitted
 
 EXTERNAL_EPOCH = -1
+EXTERNAL_KINDS: tuple[type[Event], ...] = (ApprovalDecided, Cancelled)
+"""The only event kinds ``append_external`` admits. A worker writes every other kind under
+its lease, and ``create_task`` writes the submission."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +90,16 @@ class DuplicateEvent(StoreError):  # noqa: N818
 
 class LeaseLost(StoreError):  # noqa: N818
     """The lease expired or another worker took over."""
+
+
+class ExternalEventRefused(StoreError):  # noqa: N818
+    """``append_external`` was given an event a host may not append; nothing was stored."""
+
+    def __init__(self, kind: str, reason: str) -> None:
+        """Record the refused event's kind and why it was refused."""
+        super().__init__(f"append_external refused a {kind}: {reason}")
+        self.kind = kind
+        self.reason = reason
 
 
 class EventStore(Protocol):

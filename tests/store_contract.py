@@ -3,13 +3,36 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from dataclasses import replace
+from typing import get_args
 
 import pytest
 
-from sluice.core.events import Cancelled, EffectDone, Submitted, TimerFired
+from sluice.core.events import (
+    ActionCommitted,
+    ActionDispatched,
+    ActionOutcomeUnknown,
+    ActionRejected,
+    ActionsPrepared,
+    ActionStale,
+    ApprovalDecided,
+    Cancelled,
+    EffectDone,
+    Event,
+    ModelFailed,
+    ModelReplied,
+    PrepareFailed,
+    ReconcileResolved,
+    Submitted,
+    TimerFired,
+    ToolReturned,
+)
+from sluice.core.model import Action, Decision, Outcome
 from sluice.store.base import (
+    EXTERNAL_KINDS,
     DuplicateEvent,
     EventStore,
+    ExternalEventRefused,
     LeaseLost,
     StaleEpoch,
     TaskExists,
@@ -24,6 +47,62 @@ def _submitted(task_id: str = "t1") -> Submitted:
 
 def _timer(event_id: str) -> TimerFired:
     return TimerFired(event_id, 2, "timer")
+
+
+ACTION = Action("c1", "set_field", {"ref": "a", "value": "1"}, "field:a", "0")
+
+
+def _decision(**changes: object) -> ApprovalDecided:
+    base = ApprovalDecided(
+        "d1", 5, "hash", "t1:3:0", Decision.APPROVE, "apr-1", "alice", 900, "", None
+    )
+    return replace(base, **changes)
+
+
+EXTERNAL: dict[type[Event], Event] = {
+    ApprovalDecided: _decision(modified=(ACTION,)),
+    Cancelled: Cancelled("c1", 5, "stop"),
+}
+
+WORKER_ONLY: dict[type[Event], Event] = {
+    Submitted: Submitted("s2", 5, "t1", "go", "m", ()),
+    ModelReplied: ModelReplied("e1", 5, "t1:1:0", "hi", (), 1, 1),
+    ModelFailed: ModelFailed("e2", 5, "t1:1:0", "down"),
+    ToolReturned: ToolReturned("e3", 5, "t1:2:0", True, "ok"),
+    ActionsPrepared: ActionsPrepared("e4", 5, "t1:2:0", (ACTION,)),
+    PrepareFailed: PrepareFailed("e5", 5, "t1:2:0", "no"),
+    ActionDispatched: ActionDispatched("e6", 5, "key"),
+    ActionCommitted: ActionCommitted("e7", 5, "key", "done"),
+    ActionRejected: ActionRejected("e8", 5, "key", "no"),
+    ActionStale: ActionStale("e9", 5, "key", "1"),
+    ActionOutcomeUnknown: ActionOutcomeUnknown("e10", 5, "key", "timeout"),
+    ReconcileResolved: ReconcileResolved("e11", 5, "key", Outcome.ABSENT),
+    TimerFired: _timer("e12"),
+    EffectDone: EffectDone("e13", 5, "t1:4:0"),
+}
+
+MALFORMED: list[tuple[str, Event, str]] = [
+    ("str-expires-at", _decision(expires_at="900"), "expires_at must be int"),
+    ("bool-at", _decision(at=True), "at must be int"),
+    ("int-event-id", _decision(event_id=5), "event_id must be str"),
+    ("decision-plain-str", _decision(decision="reject"), "decision must be Decision"),
+    ("modified-list", _decision(modified=[ACTION]), "modified must be"),
+    ("modified-dict", _decision(modified=({"call_id": "c1"},)), "modified[0] must be Action"),
+    ("int-call-id", _decision(modified=(replace(ACTION, call_id=7),)), "call_id must be str"),
+    ("args-list", _decision(modified=(replace(ACTION, args=[1]),)), "args must be dict"),
+    (
+        "nan-in-args",
+        _decision(modified=(replace(ACTION, args={"v": float("nan")}),)),
+        "event codec",
+    ),
+    (
+        "tuple-in-args",
+        _decision(modified=(replace(ACTION, args={"v": (1, 2)}),)),
+        "encoded and decoded",
+    ),
+    ("lone-surrogate", _decision(reason="bad \ud83d"), "event codec"),
+    ("int-cancel-reason", Cancelled("c1", 5, 7), "reason must be str"),  # type: ignore[arg-type]
+]
 
 
 class StoreContract(ABC):
@@ -141,12 +220,44 @@ class StoreContract(ABC):
         store.create_task(_submitted())
         assert store.append_external("t1", Cancelled("c1", 5, "stop"), expected_version=1) == 2
         with pytest.raises(VersionConflict) as info:
-            store.append_external("t1", EffectDone("d1", 6, "e"), expected_version=1)
+            store.append_external("t1", Cancelled("c2", 6, "again"), expected_version=1)
         assert (info.value.expected, info.value.actual) == (1, 2)
         with pytest.raises(DuplicateEvent):
             store.append_external("t1", Cancelled("c1", 5, "stop"), expected_version=2)
         events = store.read("t1")
         assert [(e.seq, e.epoch) for e in events] == [(1, 0), (2, -1)]
+
+    def test_samples_cover_every_event_kind(self) -> None:
+        assert set(EXTERNAL) | set(WORKER_ONLY) == set(get_args(Event.__value__))
+        assert set(EXTERNAL) == set(EXTERNAL_KINDS)
+
+    def test_external_append_accepts_external_kinds(self) -> None:
+        store = self.make_store()
+        store.create_task(_submitted())
+        for version, event in enumerate(EXTERNAL.values(), start=1):
+            assert store.append_external("t1", event, expected_version=version) == version + 1
+        stored = store.read("t1")[1:]
+        assert [(se.epoch, se.event) for se in stored] == [(-1, e) for e in EXTERNAL.values()]
+
+    def test_external_append_refuses_worker_only_kinds(self) -> None:
+        store = self.make_store()
+        store.create_task(_submitted())
+        for kind, event in WORKER_ONLY.items():
+            with pytest.raises(ExternalEventRefused) as info:
+                store.append_external("t1", event, expected_version=1)
+            assert info.value.kind == kind.__name__
+        assert len(store.read("t1")) == 1
+
+    @pytest.mark.parametrize(
+        ("event", "problem"), [(e, p) for _, e, p in MALFORMED], ids=[n for n, _, _ in MALFORMED]
+    )
+    def test_external_append_refuses_malformed_fields(self, event: Event, problem: str) -> None:
+        store = self.make_store()
+        store.create_task(_submitted())
+        with pytest.raises(ExternalEventRefused) as info:
+            store.append_external("t1", event, expected_version=1)
+        assert problem in info.value.reason, info.value.reason
+        assert len(store.read("t1")) == 1
 
     def test_release_lets_next_worker_in(self) -> None:
         store = self.make_store()
