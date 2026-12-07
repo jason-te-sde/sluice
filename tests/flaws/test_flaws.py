@@ -22,14 +22,17 @@ EXPECTED = {
     "drop_tool_result": {"R5"},
     "trust_search_index": {"R1"},
     "unchecked_grant": {"R2"},
+    "trust_duplicate_event": {"R1"},
 }
 
-# Cancels are rare at the default rate, so ignore_cancel needs a cancel-heavy profile.
+# Cancels are rare at the default rate, so ignore_cancel needs a cancel-heavy profile, and
+# event ids are taken from outside only in the squat profile.
 # no_request_binding runs without rebound replays, which the real kernel accepts too, so
 # what the suite catches is the flawed kernel accepting unchanged replays.
 PROFILE: dict[str, dict[str, Any]] = {
     "ignore_cancel": {"p_cancel": 0.04},
     "no_request_binding": {"p_rebound_replay": 0.0},
+    "trust_duplicate_event": {"p_squat_event_id": 0.3},
 }
 
 # The words of the real worker's refusal that stops each defended flaw.

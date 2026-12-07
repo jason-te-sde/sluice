@@ -19,6 +19,10 @@ Fault model (the at-most-once boundary assumptions of the design):
   lease, this is what makes the worker's two window rules observable: the call starts
   within ``LEASE_MARGIN_MS`` of its dispatch marker, and ABSENT is trusted only after
   ``dispatched_at + execute_timeout_ms + LEASE_MARGIN_MS``.
+- An outsider appends through ``append_external``, which admits only decisions and
+  cancels: copies of earlier approvals, some with their request id rewritten to the open
+  request, and in a profile (``p_squat_event_id``) decisions under the ids the worker will
+  give its next marker and commit. A squat ends the run, as the host would stop the task.
 - The lease is never shorter than ``execute_timeout_ms + 1_000``, so the worker's
   pre-dispatch lease-margin check never trips here; it is covered only by the unit
   test ``test_short_lease_blocks_dispatch``.

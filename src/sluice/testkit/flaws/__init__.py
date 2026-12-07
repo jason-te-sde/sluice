@@ -11,6 +11,7 @@ from sluice.testkit.flaws import (
     loose_approval_binding,
     no_request_binding,
     replay_resends,
+    trust_duplicate_event,
     trust_search_index,
     unchecked_grant,
     unfenced_lease,
@@ -27,6 +28,7 @@ ALL: dict[str, Callable[[], Components]] = {
     "drop_tool_result": drop_tool_result.components,
     "trust_search_index": trust_search_index.components,
     "unchecked_grant": unchecked_grant.components,
+    "trust_duplicate_event": trust_duplicate_event.components,
 }
 
 DEFENDED: dict[str, Callable[[], Components]] = {

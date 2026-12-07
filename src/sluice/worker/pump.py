@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import Callable, Iterable, Sequence
+from dataclasses import replace
 from typing import Any, assert_never
 
 from opentelemetry.trace import Span, Tracer
@@ -293,7 +294,11 @@ class Worker:
         A result that would not survive the event codec is replaced by the matching
         error result first (see ``_storable``). On a version conflict the log is re-folded.
         If the effect is gone, or `retry` is off, give up; otherwise the same result is
-        appended at the new version.
+        appended at the new version. An id that is already taken counts as appended only
+        when it holds this worker's own event (see ``_confirm_own``).
+
+        Raises:
+            EventIdConflict: The id is taken by another event.
         """
         cls, fields = _storable(cls, fields)
         epoch = self._held().epoch
@@ -308,7 +313,7 @@ class Worker:
                     state.task_id, [event], expected_version=current.version, epoch=epoch
                 )
             except DuplicateEvent:
-                pass
+                self._confirm_own(state.task_id, event, epoch)
             except VersionConflict:
                 current = self._refold(state.task_id)
                 if eid not in current.outstanding or not retry:
@@ -318,6 +323,26 @@ class Worker:
             self._fire("after_append")
             return event
         return None
+
+    def _confirm_own(self, task_id: str, event: Event, epoch: int) -> None:
+        """Accept a taken id only when the stored event is this worker's own.
+
+        It is when it was appended at this lease's epoch and equals ``event`` apart from
+        ``at``: a worker that emits a result again builds a new timestamp for it. An event
+        appended from outside carries epoch -1, so it can never pass.
+
+        Raises:
+            EventIdConflict: Another event holds the id.
+        """
+        stored = next(
+            (se for se in self._store.read(task_id) if se.event.event_id == event.event_id), None
+        )
+        if stored is None:
+            raise EventIdConflict(task_id, event.event_id, "no event the store would return")
+        if stored.epoch == epoch and replace(stored.event, at=event.at) == event:
+            return
+        found = f"a {type(stored.event).__name__} appended at epoch {stored.epoch}"
+        raise EventIdConflict(task_id, event.event_id, found)
 
     def _span_spec(self, state: TaskState, effect: Effect) -> tuple[str, dict[str, Attribute]]:
         attrs: dict[str, Attribute] = {
