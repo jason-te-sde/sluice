@@ -8,7 +8,7 @@ import pytest
 from sluice.approvals.records import ApprovalRecord
 from sluice.core.canon import plan_hash
 from sluice.core.codec import encode_event
-from sluice.core.events import ActionsPrepared, Submitted, TimerFired
+from sluice.core.events import ActionsPrepared, Cancelled, Submitted, TimerFired
 from sluice.core.model import Action
 from sluice.store.base import EventStore, StaleEpoch, VersionConflict
 from sluice.store.postgres import PostgresApprovals, PostgresStore, migrate
@@ -53,7 +53,7 @@ class TestPostgresStore(StoreContract):
             barrier.wait()
             try:
                 results.append(
-                    store.append_external("t1", TimerFired(name, 2, "x"), expected_version=1)
+                    store.append_external("t1", Cancelled(name, 2, "x"), expected_version=1)
                 )
             except VersionConflict as exc:
                 results.append(exc)

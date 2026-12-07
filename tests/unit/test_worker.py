@@ -504,9 +504,15 @@ def test_nan_args_of_a_jsonschema_write_reaching_prepare_become_prepare_failed()
     world, target = number_world()
     nan_call = ToolCall("c1", "set_number", {"ref": "a", "n": float("nan")})
     # A reply already in the log (the memory store does not encode) reaches prepare.
-    world.store.append_external(
-        TASK, ModelReplied("r1", 1, f"{TASK}:1:0", "", (nan_call,), 1, 1), expected_version=1
+    lease = world.store.acquire_lease(TASK, "setup", now_ms=0, ttl_ms=1)
+    assert lease is not None
+    world.store.append(
+        TASK,
+        [ModelReplied("r1", 1, f"{TASK}:1:0", "", (nan_call,), 1, 1)],
+        expected_version=1,
+        epoch=lease.epoch,
     )
+    world.store.release_lease(lease)
     world.worker(ScriptedModel([reply("gave up")])).run(TASK)
     (failed,) = [e for e in world.events() if isinstance(e, PrepareFailed)]
     assert failed.reason.startswith("prepared actions could not be stored: ")

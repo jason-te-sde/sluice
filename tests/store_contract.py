@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import replace
-from typing import get_args
+from typing import Any, get_args
 
 import pytest
 
@@ -52,7 +52,11 @@ def _timer(event_id: str) -> TimerFired:
 ACTION = Action("c1", "set_field", {"ref": "a", "value": "1"}, "field:a", "0")
 
 
-def _decision(**changes: object) -> ApprovalDecided:
+def _action(**changes: Any) -> Action:
+    return replace(ACTION, **changes)
+
+
+def _decision(**changes: Any) -> ApprovalDecided:
     base = ApprovalDecided(
         "d1", 5, "hash", "t1:3:0", Decision.APPROVE, "apr-1", "alice", 900, "", None
     )
@@ -88,16 +92,16 @@ MALFORMED: list[tuple[str, Event, str]] = [
     ("decision-plain-str", _decision(decision="reject"), "decision must be Decision"),
     ("modified-list", _decision(modified=[ACTION]), "modified must be"),
     ("modified-dict", _decision(modified=({"call_id": "c1"},)), "modified[0] must be Action"),
-    ("int-call-id", _decision(modified=(replace(ACTION, call_id=7),)), "call_id must be str"),
-    ("args-list", _decision(modified=(replace(ACTION, args=[1]),)), "args must be dict"),
+    ("int-call-id", _decision(modified=(_action(call_id=7),)), "call_id must be str"),
+    ("args-list", _decision(modified=(_action(args=[1]),)), "args must be dict"),
     (
         "nan-in-args",
-        _decision(modified=(replace(ACTION, args={"v": float("nan")}),)),
+        _decision(modified=(_action(args={"v": float("nan")}),)),
         "event codec",
     ),
     (
         "tuple-in-args",
-        _decision(modified=(replace(ACTION, args={"v": (1, 2)}),)),
+        _decision(modified=(_action(args={"v": (1, 2)}),)),
         "encoded and decoded",
     ),
     ("lone-surrogate", _decision(reason="bad \ud83d"), "event codec"),

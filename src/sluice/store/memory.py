@@ -17,6 +17,7 @@ from sluice.store.base import (
     TaskExists,
     TaskNotFound,
     VersionConflict,
+    check_external,
 )
 
 
@@ -103,7 +104,8 @@ class MemoryStore:
         return expected_version + len(stored)
 
     def append_external(self, task_id: str, event: Event, *, expected_version: int) -> int:
-        """Append one event with epoch -1; no lease is needed."""
+        """Append one event with epoch -1; no lease is needed. See ``check_external``."""
+        check_external(event)
         stored = self._write(task_id, [event], expected_version, EXTERNAL_EPOCH, fenced=False)
         self._notify(task_id, stored)
         return expected_version + 1
