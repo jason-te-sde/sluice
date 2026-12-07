@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 
 import jsonschema
 import pytest
@@ -8,7 +9,7 @@ import pytest
 from sluice.approvals.decide import decide
 from sluice.approvals.records import ApprovalRecord
 from sluice.core.codec import encode_event
-from sluice.core.effects import SetTimer
+from sluice.core.effects import RequestApproval, SetTimer
 from sluice.core.events import (
     ActionCommitted,
     ActionDispatched,
@@ -16,6 +17,7 @@ from sluice.core.events import (
     ActionRejected,
     ActionsPrepared,
     ActionStale,
+    ApprovalDecided,
     ModelFailed,
     ModelReplied,
     PrepareFailed,
@@ -548,6 +550,37 @@ def test_a_write_outcome_that_cannot_be_stored_stays_unknown(
     assert unknown.reason.startswith("outcome could not be stored: ")
     assert not [e for e in world.events() if isinstance(e, ActionCommitted)]
     assert stored_events_encode(world)
+
+
+def test_a_decision_copied_onto_a_later_request_is_refused_at_execution(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = World()
+    again = ToolCall("c3", "set_field", {"ref": "a", "value": "1"})
+    model = ScriptedModel([reply(calls=[WRITE]), reply(calls=[again]), reply("done")])
+    executed: list[str] = []
+
+    def execute(action: Action, key: str) -> str:
+        # The target keeps its version, so the second proposal is byte-identical to the first.
+        executed.append(key)
+        return "set a"
+
+    monkeypatch.setattr(world.registry, "execute", execute)
+    worker = to_approval(world, model)
+    approve(world)
+    state = worker.run(TASK)
+    assert state.status is TaskStatus.AWAITING_APPROVAL
+    assert len(executed) == 1
+    (first,) = [e for e in world.events() if isinstance(e, ApprovalDecided)]
+    (open_request,) = [k for k, e in state.outstanding.items() if isinstance(e, RequestApproval)]
+    assert state.plan_hash == first.plan_hash
+    copy = replace(first, event_id="copied", request_id=open_request)
+    world.store.append_external(TASK, copy, expected_version=state.version)
+    state = worker.run(TASK)
+    assert len(executed) == 1, "the copied decision authorized a second write"
+    (refused,) = [e for e in world.events() if isinstance(e, ActionRejected)]
+    assert "answers request" in refused.reason
+    assert state.status is TaskStatus.NEEDS_ATTENTION
 
 
 def test_marker_written_after_the_approval_expired_skips_the_call() -> None:

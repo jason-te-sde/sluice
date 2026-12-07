@@ -128,6 +128,39 @@ def test_approve_executes_first_action_with_idempotency_key() -> None:
     assert not any(isinstance(e, RequestApproval) for e in s.outstanding.values())
 
 
+def test_execute_carries_the_request_its_approval_answered() -> None:
+    s = two()
+    request = ask(s)
+    s, fx = step(
+        s,
+        decided(s.plan_hash, Decision.APPROVE, "apr-1", expires_at=10_000, request_id=request),
+        cfg,
+    )
+    (ex,) = fx
+    assert isinstance(ex, ExecuteAction)
+    assert ex.request_id == request
+    assert s.approval_request_id == request
+
+
+def test_remainder_reapproval_replaces_the_answered_request() -> None:
+    s = approved(two(), expires_at=1_000, at=0)
+    key0 = key(s, 0)
+    s, _ = step(s, dispatched(key0, at=10), cfg)
+    s, _ = step(s, committed(key0, "ok", at=1_500), cfg)
+    assert (s.approval_id, s.approval_request_id) == (None, None)
+    second = ask(s)
+    s, fx = step(
+        s,
+        decided(
+            s.plan_hash, Decision.APPROVE, "apr-2", expires_at=10_000, at=1_600, request_id=second
+        ),
+        cfg,
+    )
+    (ex,) = fx
+    assert isinstance(ex, ExecuteAction)
+    assert (ex.approval_id, ex.request_id) == ("apr-2", second)
+
+
 def test_actions_execute_in_order_one_at_a_time() -> None:
     s = approved(two())
     s, fx = step(s, dispatched(key(s, 0)), cfg)

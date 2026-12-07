@@ -3,8 +3,9 @@
 It drives the real kernel, worker, store and approvals against a mock target system
 and checks invariants R1-R8 after every append. The seed drives every choice and a
 virtual clock stands in for time, so a seed replays exactly. Most choices come from one
-``random.Random(seed)``; the pause within a lease draws from a second stream derived from
-the same seed, so that adding it left the schedule of every other fault unchanged.
+``random.Random(seed)``; faults added later (the pause within a lease, the rebound replay)
+draw from their own streams derived from the same seed, so that adding each one left the
+schedule of every other fault unchanged up to its first firing.
 
 Fault model (the at-most-once boundary assumptions of the design):
 
@@ -77,6 +78,7 @@ FAULTS = (
     "bump",
     "replay_approval",
     "replay_to_open_request",
+    "rebound_replay",
     "late_approval",
     "cancel",
     "index_lag",
@@ -137,6 +139,9 @@ class SimConfig:
         p_replay_to_open_request: Chance, whenever a proposal waits on its decision and an
             earlier request was approved with an identical plan, that this approval is
             delivered into the open request first.
+        p_rebound_replay: Chance that such a replay also has its ``request_id`` rewritten
+            to the open request, so the kernel accepts it and only the execution-time check
+            against the approval record can refuse it. Drawn from its own random stream.
         p_late_approval: Chance that an approval reaches the log after it expired.
         p_cancel: Chance per round that the task is cancelled.
         p_repeat_plan: Chance that a write turn repeats an earlier write batch byte-identically.
@@ -165,6 +170,7 @@ class SimConfig:
     p_modify: float = 0.10
     p_replay_approval: float = 0.08
     p_replay_to_open_request: float = 0.5
+    p_rebound_replay: float = 0.5
     p_late_approval: float = 0.05
     p_cancel: float = 0.01
     p_repeat_plan: float = 0.15
@@ -257,6 +263,7 @@ class _Run:
         self.parts = components
         self.rng = random.Random(cfg.seed)
         self.pause_rng = random.Random(f"{cfg.seed}:pause_within_lease")
+        self.rebound_rng = random.Random(f"{cfg.seed}:rebound_replay")
         self.clock = VirtualClock(START_MS)
         self.kernel = KernelConfig(
             binding_key=BINDING_KEY,
@@ -468,6 +475,9 @@ class _Run:
         self.faults["replay_to_open_request"] += 1
         old = self.rng.choice(older)
         copy = replace(old, event_id=f"{old.event_id}/open-{self.faults['replay_to_open_request']}")
+        if self.rebound_rng.random() < self.cfg.p_rebound_replay:
+            self.faults["rebound_replay"] += 1
+            copy = replace(copy, request_id=request_id)
         self.store.append_external(TASK_ID, copy, expected_version=len(log))
         return True
 

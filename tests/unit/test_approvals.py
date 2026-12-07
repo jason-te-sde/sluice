@@ -20,6 +20,7 @@ from sluice.store.memory import MemoryStore
 from tests.unit.helpers import SPECS, action_for, prepared, replied, submitted, w
 
 CFG = KernelConfig(binding_key=b"k" * 16)
+OTHER = "approval apr-1 answers request t1:3:0, not t1:9:0"
 
 
 def _awaiting_store() -> tuple[MemoryStore, str, tuple[Action, ...]]:
@@ -217,7 +218,7 @@ def _record_and_effect() -> tuple[ApprovalRecord, ExecuteAction]:
     )
     digest = CFG.plan_hasher(CFG.binding_key, plan)
     record = ApprovalRecord("apr-1", "t1", "t1:3:0", digest, "alice", 100, 1_000, plan)
-    effect = ExecuteAction("t1:5:0", "key", 1, plan[1], digest, "apr-1")
+    effect = ExecuteAction("t1:5:0", "key", 1, plan[1], digest, "apr-1", "t1:3:0")
     return record, effect
 
 
@@ -280,6 +281,18 @@ def _tampered_effect_args(
     return r, replace(e, action=replace(e.action, args={"ref": "r2", "v": "evil"}))
 
 
+def _other_request(
+    r: ApprovalRecord, e: ExecuteAction
+) -> tuple[ApprovalRecord | None, ExecuteAction]:
+    return r, replace(e, request_id="t1:9:0")
+
+
+def _other_request_and_plan(
+    r: ApprovalRecord, e: ExecuteAction
+) -> tuple[ApprovalRecord | None, ExecuteAction]:
+    return _tampered_record_plan(*_other_request(r, e))  # type: ignore[arg-type]
+
+
 def _wrong_index_action(
     r: ApprovalRecord, e: ExecuteAction
 ) -> tuple[ApprovalRecord | None, ExecuteAction]:
@@ -296,6 +309,8 @@ def _wrong_index_action(
         pytest.param(_tampered_record_plan, 500, True, "hash mismatch", id="record-plan-tampered"),
         pytest.param(_tampered_effect_args, 500, True, "hash mismatch", id="args-tampered"),
         pytest.param(_wrong_index_action, 500, True, "hash mismatch", id="wrong-index"),
+        pytest.param(_other_request, 500, True, OTHER, id="request-mismatch"),
+        pytest.param(_other_request_and_plan, 500, True, OTHER, id="request-checked-first"),
         pytest.param(
             lambda r, e: (r, e), 500, False, "approver alice may not run set_field", id="forbidden"
         ),

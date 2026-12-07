@@ -7,7 +7,7 @@ from dataclasses import replace
 from typing import Any
 
 from sluice.approvals.records import ApprovalRecord, ApprovalRegistry
-from sluice.core.events import ModelReplied
+from sluice.core.events import ActionRejected, ModelReplied
 from sluice.core.model import TERMINAL, Action, Message, TaskStatus, ToolSpec
 from sluice.models.base import ModelAdapter, ModelReply
 from sluice.store.base import StoredEvent
@@ -27,6 +27,7 @@ FAULTS = {
     "bump",
     "replay_approval",
     "replay_to_open_request",
+    "rebound_replay",
     "late_approval",
     "cancel",
     "index_lag",
@@ -189,3 +190,19 @@ def test_results_stored_as_errors_are_found_even_when_no_invariant_breaks() -> N
 
 def test_a_clean_run_stores_no_result_as_an_error() -> None:
     assert unstorable_events(run_seed(SimConfig(seed=0)).events) == []
+
+
+def test_a_replay_rebound_to_the_open_request_is_refused() -> None:
+    results = [run_seed(SimConfig(seed=seed)) for seed in range(40)]
+    bad = [(r.seed, r.violations[0]) for r in results if r.violations]
+    assert not bad, f"first failing seed {bad[0][0]}: {bad[0][1]}"
+    assert sum(r.faults_fired["rebound_replay"] for r in results) > 0
+    refused = [
+        r.seed
+        for r in results
+        if any(
+            isinstance(se.event, ActionRejected) and "answers request" in se.event.reason
+            for se in r.events
+        )
+    ]
+    assert refused, "no rebound replay reached the execution-time check"
