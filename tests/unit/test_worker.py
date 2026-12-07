@@ -695,6 +695,32 @@ class AckLostStore(MemoryStore):
         raise DuplicateEvent(events[0].event_id)
 
 
+class EarlierMarkerStore(MemoryStore):
+    """Stores a dispatch marker 2 s earlier than asked, then reports its id as a duplicate."""
+
+    def append(
+        self, task_id: str, events: Sequence[Event], *, expected_version: int, epoch: int
+    ) -> int:
+        if not any(isinstance(e, ActionDispatched) for e in events):
+            return super().append(task_id, events, expected_version=expected_version, epoch=epoch)
+        earlier = [replace(e, at=e.at - 2_000) for e in events]
+        super().append(task_id, earlier, expected_version=expected_version, epoch=epoch)
+        raise DuplicateEvent(events[0].event_id)
+
+
+def test_the_call_is_timed_from_the_marker_in_the_log() -> None:
+    world = World(store=EarlierMarkerStore())
+    world.clock.now = 10_000
+    model = ScriptedModel([reply(calls=[WRITE]), reply("written")])
+    to_approval(world, model)
+    approve(world)
+    state = world.worker(model, worker_id="w2").run(TASK)
+    (marker,) = [e for e in world.events() if isinstance(e, ActionDispatched)]
+    assert world.clock.now - marker.at > LEASE_MARGIN_MS
+    assert world.target.commits == [], "the call started after its window, timed from the log"
+    assert state.action_states == (ActionState.DISPATCHED,)
+
+
 def test_a_duplicate_of_the_workers_own_event_is_accepted() -> None:
     store = AckLostStore()
     world = World(store=store)

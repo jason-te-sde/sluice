@@ -22,7 +22,7 @@ from sluice.core.events import (
 )
 from sluice.core.model import Action, Decision, Outcome, TaskStatus
 from sluice.core.step import fold
-from sluice.store.base import EXTERNAL_EPOCH, StoredEvent, VersionConflict
+from sluice.store.base import EXTERNAL_EPOCH, ExternalEventRefused, StoredEvent, VersionConflict
 from sluice.store.memory import MemoryStore
 from tests.unit.helpers import SPECS, action_for, prepared, replied, submitted, w
 
@@ -189,6 +189,35 @@ def test_decide_binds_modified_plan() -> None:
     assert record.plan == edited
     assert ev.plan_hash == digest
     assert ev.modified == edited
+
+
+class RecordingApprovals(MemoryApprovals):
+    def __init__(self) -> None:
+        super().__init__()
+        self.puts: list[ApprovalRecord] = []
+
+    def put(self, record: ApprovalRecord) -> None:
+        self.puts.append(record)
+        super().put(record)
+
+
+def test_decide_refused_by_the_store_leaves_no_approval_record() -> None:
+    store, digest, _ = _awaiting_store()
+    registry = RecordingApprovals()
+    with pytest.raises(ExternalEventRefused):
+        decide(
+            store=store,
+            registry=registry,
+            cfg=CFG,
+            task_id="t1",
+            plan_hash=digest,
+            approver="alice",
+            decision=Decision.APPROVE,
+            now_ms=10,
+            reason="bad \ud83d",
+        )
+    assert registry.puts == [], "a live approval record outlived the refused decision"
+    assert len(store.read("t1")) == 3
 
 
 def test_decide_retries_on_version_conflict() -> None:

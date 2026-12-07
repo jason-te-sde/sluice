@@ -263,6 +263,18 @@ class StoreContract(ABC):
         assert problem in info.value.reason, info.value.reason
         assert len(store.read("t1")) == 1
 
+    def test_external_append_refuses_nesting_too_deep_to_encode(self) -> None:
+        store = self.make_store()
+        store.create_task(_submitted())
+        nested: Any = 0
+        for _ in range(50_000):
+            nested = [nested]
+        event = _decision(modified=(_action(args={"v": nested}),))
+        with pytest.raises(ExternalEventRefused) as info:
+            store.append_external("t1", event, expected_version=1)
+        assert "event codec" in info.value.reason
+        assert len(store.read("t1")) == 1
+
     def test_release_lets_next_worker_in(self) -> None:
         store = self.make_store()
         store.create_task(_submitted())
