@@ -288,6 +288,7 @@ def _on_approval_decided(state: TaskState, event: ApprovalDecided, cfg: KernelCo
         plan=plan,
         plan_hash=digest,
         approval_id=event.approval_id,
+        approval_request_id=event.request_id,
         approval_expires_at=event.expires_at,
         status=TaskStatus.EXECUTING,
     )
@@ -476,12 +477,14 @@ def _advance(state: TaskState, at: int, cfg: KernelConfig) -> Result:
             action_states=(ActionState.PENDING,) * len(remainder),
             action_keys=tuple(k for _, k in kept),
             approval_id=None,
+            approval_request_id=None,
             approval_expires_at=None,
             status=TaskStatus.AWAITING_APPROVAL,
         )
         return state, (RequestApproval(_UNASSIGNED, remainder, digest),)
     assert state.plan_hash is not None
     assert state.approval_id is not None
+    assert state.approval_request_id is not None
     execute = ExecuteAction(
         _UNASSIGNED,
         state.action_keys[index],
@@ -489,6 +492,7 @@ def _advance(state: TaskState, at: int, cfg: KernelConfig) -> Result:
         state.plan[index],
         state.plan_hash,
         state.approval_id,
+        state.approval_request_id,
     )
     return state, (execute,)
 

@@ -440,13 +440,7 @@ class Worker:
                 reason="dispatched without a recorded outcome",
             )
             return False
-        reason = verify_execution(
-            registry=self._approvals,
-            cfg=self._cfg,
-            effect=effect,
-            now_ms=self._clock.now_ms(),
-            authorize=self._authorize,
-        )
+        reason = self._verify(effect, self._clock.now_ms())
         if reason is not None:
             self._outcome(span, "rejected")
             self._emit(
@@ -488,6 +482,16 @@ class Worker:
         self._emit(self.last_state, eid, cls, key=effect.key, **fields)
         return False
 
+    def _verify(self, effect: ExecuteAction, now_ms: int) -> str | None:
+        """Say why the approval does not cover ``effect`` at ``now_ms``, or None if it does."""
+        return verify_execution(
+            registry=self._approvals,
+            cfg=self._cfg,
+            effect=effect,
+            now_ms=now_ms,
+            authorize=self._authorize,
+        )
+
     def _refuse_call(self, effect: ExecuteAction, dispatched_at: int) -> str | None:
         """Say why the call must not start after the marker written at ``dispatched_at``.
 
@@ -501,14 +505,7 @@ class Worker:
         Returns:
             The span outcome naming the refusal, or None when the call may start.
         """
-        reason = verify_execution(
-            registry=self._approvals,
-            cfg=self._cfg,
-            effect=effect,
-            now_ms=dispatched_at,
-            authorize=self._authorize,
-        )
-        if reason is not None:
+        if self._verify(effect, dispatched_at) is not None:
             return "approval_invalid_at_dispatch"
         now = self._clock.now_ms()
         if (

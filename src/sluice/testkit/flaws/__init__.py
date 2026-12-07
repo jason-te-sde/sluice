@@ -8,6 +8,7 @@ from sluice.testkit.flaws import (
     blind_retry,
     drop_tool_result,
     ignore_cancel,
+    ignore_record_request,
     loose_approval_binding,
     no_request_binding,
     replay_resends,
@@ -25,4 +26,10 @@ ALL: dict[str, Callable[[], Components]] = {
     "ignore_cancel": ignore_cancel.components,
     "drop_tool_result": drop_tool_result.components,
     "trust_search_index": trust_search_index.components,
+    "ignore_record_request": ignore_record_request.components,
 }
+
+DEFENDED: dict[str, Callable[[], Components]] = {
+    "no_request_binding": no_request_binding.defended,
+}
+"""Flaws whose broken component the real worker stops: each pairs it with the real worker."""

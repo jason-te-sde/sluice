@@ -22,7 +22,12 @@ def step(state: TaskState, event: Event, cfg: KernelConfig) -> tuple[TaskState, 
     outstanding = dict(new_state.outstanding)
     states = list(new_state.action_states)
     for effect in effects:
-        if isinstance(effect, Reconcile) and new_state.plan_hash and new_state.approval_id:
+        if (
+            isinstance(effect, Reconcile)
+            and new_state.plan_hash
+            and new_state.approval_id
+            and new_state.approval_request_id
+        ):
             retry = ExecuteAction(
                 effect.effect_id,
                 effect.key,
@@ -30,6 +35,7 @@ def step(state: TaskState, event: Event, cfg: KernelConfig) -> tuple[TaskState, 
                 effect.action,
                 new_state.plan_hash,
                 new_state.approval_id,
+                new_state.approval_request_id,
             )
             outstanding[effect.effect_id] = retry
             states[effect.index] = ActionState.PENDING
