@@ -313,7 +313,9 @@ class Worker:
                     state.task_id, [event], expected_version=current.version, epoch=epoch
                 )
             except DuplicateEvent:
-                self._confirm_own(state.task_id, event, epoch)
+                # The copy in the log is the one later steps must use (a marker's `at`
+                # times the call), so it replaces the event built here.
+                event = self._confirm_own(state.task_id, event, epoch)
             except VersionConflict:
                 current = self._refold(state.task_id)
                 if eid not in current.outstanding or not retry:
@@ -324,12 +326,15 @@ class Worker:
             return event
         return None
 
-    def _confirm_own(self, task_id: str, event: Event, epoch: int) -> None:
-        """Accept a taken id only when the stored event is this worker's own.
+    def _confirm_own(self, task_id: str, event: Event, epoch: int) -> Event:
+        """Accept a taken id only when the stored event is this worker's own, and return it.
 
         It is when it was appended at this lease's epoch and equals ``event`` apart from
         ``at``: a worker that emits a result again builds a new timestamp for it. An event
         appended from outside carries epoch -1, so it can never pass.
+
+        Returns:
+            The stored event, whose ``at`` is the one the log holds.
 
         Raises:
             EventIdConflict: Another event holds the id.
@@ -340,7 +345,7 @@ class Worker:
         if stored is None:
             raise EventIdConflict(task_id, event.event_id, "no event the store would return")
         if stored.epoch == epoch and replace(stored.event, at=event.at) == event:
-            return
+            return stored.event
         found = f"a {type(stored.event).__name__} appended at epoch {stored.epoch}"
         raise EventIdConflict(task_id, event.event_id, found)
 

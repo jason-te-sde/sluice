@@ -38,8 +38,9 @@ def test_soak_seeds_hold_all_invariants() -> None:
 def test_soak_grant_checks_never_refuse_a_legitimate_write() -> None:
     # Without rebound replays nothing forges a grant, so a refusal by the request or reuse
     # check would be a false alarm. It breaks no invariant (the task only stops), hence
-    # this separate check, over every hook point a pause may hit.
-    n = int(os.environ.get("SLUICE_SOAK_SEEDS", "50"))
+    # this separate check, over every hook point a pause may hit. It is capped at 1,000
+    # seeds so the nightly 5,000-seed run stays well inside its job timeout.
+    n = min(int(os.environ.get("SLUICE_SOAK_SEEDS", "50")), 1_000)
     results = [
         run_seed(SimConfig(seed=s, p_rebound_replay=0.0, pause_within_lease_at=WORKER_HOOK_POINTS))
         for s in range(n)

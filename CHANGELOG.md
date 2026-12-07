@@ -15,7 +15,8 @@ These break code built on 0.1.0:
 
 - `ExecuteAction` has a required `request_id`; `TaskState` has `approval_request_id`.
 - `verify_execution` takes a required `history` (the log read before the dispatch marker).
-- `append_external` raises `ExternalEventRefused` for anything but a well-typed decision or cancel.
+- `append_external` raises `ExternalEventRefused` for anything but a well-typed decision or cancel. An `EventStore` implemented outside sluice must call `check_external` first in its `append_external`; the shared store contract (`tests/store_contract.py`) checks it.
+- `decide` raises `ExternalEventRefused` for such a decision and then stores no approval record.
 
 Compatible:
 

@@ -195,7 +195,8 @@ def _decision_problem(event: ApprovalDecided) -> str | None:
 def _codec_problem(event: Event) -> str | None:
     try:
         same = decode_event(encode_event(event)) == event
-    except (ValueError, TypeError) as exc:
+    # RecursionError: nesting too deep for the encoder (or for the comparison).
+    except (ValueError, TypeError, RecursionError) as exc:
         return f"it does not survive the event codec: {storable_text(str(exc))}"
     return None if same else "it changes when encoded and decoded"
 

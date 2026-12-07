@@ -12,7 +12,7 @@ from sluice.core.effects import RequestApproval
 from sluice.core.events import ApprovalDecided
 from sluice.core.model import Action, Decision, TaskStatus
 from sluice.core.step import fold
-from sluice.store.base import EventStore, VersionConflict
+from sluice.store.base import EventStore, VersionConflict, check_external
 
 MAX_ATTEMPTS = 5
 
@@ -58,6 +58,8 @@ def decide(
     Raises:
         ApprovalMismatch: If the task is not awaiting approval, has no outstanding request, or the
             hash is not current.
+        ExternalEventRefused: If the decision has a field of the wrong type or does not
+            survive the codec (see ``check_external``); no approval record is stored then.
     """
     for attempt in range(MAX_ATTEMPTS):
         stored = store.read(task_id)
@@ -90,6 +92,9 @@ def decide(
             reason=reason,
             modified=None if modified is None else tuple(modified),
         )
+        # Refuse before the record exists: a record left behind by a refused decision would
+        # stay live for the open request.
+        check_external(event)
         if decision is Decision.APPROVE:
             registry.put(
                 ApprovalRecord(

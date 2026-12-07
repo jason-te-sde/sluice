@@ -12,8 +12,9 @@ from sluice.worker.pump import Worker
 class TrustingWorker(Worker):
     """Worker that treats a duplicate event id as proof that its own append landed."""
 
-    def _confirm_own(self, task_id: str, event: Event, epoch: int) -> None:
-        """Accept whatever holds the id."""
+    def _confirm_own(self, task_id: str, event: Event, epoch: int) -> Event:
+        """Accept whatever holds the id, as if it were the event just built."""
+        return event
 
 
 def components() -> Components:
