@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any
 
 from sluice.core.config import KernelConfig
 from sluice.core.effects import Effect, ExecuteAction, Reconcile
@@ -10,6 +11,7 @@ from sluice.core.events import ActionOutcomeUnknown, Event
 from sluice.core.model import ActionState
 from sluice.core.state import TaskState
 from sluice.core.step import step as real_step
+from sluice.testkit.flaws.unchecked import ReuseBlindWorker
 from sluice.testkit.sim import Components, fold_with
 
 
@@ -46,5 +48,15 @@ def step(state: TaskState, event: Event, cfg: KernelConfig) -> tuple[TaskState, 
 
 
 def components() -> Components:
-    """Return the real components with the blind-retry kernel."""
+    """Return the blind-retry kernel with a worker that skips its reuse check.
+
+    The real worker refuses to dispatch a key again before a reconcile found it absent,
+    which stops this kernel on its own (see ``defended``).
+    """
+    worker_cls: type[Any] = ReuseBlindWorker
+    return Components(fold_fn=fold_with(step), step_fn=step, worker_cls=worker_cls)
+
+
+def defended() -> Components:
+    """Return the blind-retry kernel with the real worker."""
     return Components(fold_fn=fold_with(step), step_fn=step)

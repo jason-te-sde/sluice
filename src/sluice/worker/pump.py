@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any, assert_never
 
 from opentelemetry.trace import Span, Tracer
@@ -52,6 +52,7 @@ from sluice.store.base import (
     Lease,
     LeaseLost,
     StaleEpoch,
+    StoredEvent,
     VersionConflict,
 )
 from sluice.tools import (
@@ -191,6 +192,7 @@ class Worker:
         self._hook = hook
         self._fold = fold_fn
         self._lease: Lease | None = None
+        self._history: list[StoredEvent] = []
         self.last_state: TaskState = TaskState.initial("")
 
     def run(self, task_id: str, *, max_effects: int = 10_000) -> TaskState:
@@ -240,7 +242,8 @@ class Worker:
         return self._lease
 
     def _refold(self, task_id: str) -> TaskState:
-        events = [se.event for se in self._store.read(task_id)]
+        self._history = self._store.read(task_id)
+        events = [se.event for se in self._history]
         self.last_state = self._fold(task_id, events, self._cfg)
         return self.last_state
 
@@ -427,6 +430,9 @@ class Worker:
     def _execute(self, effect: ExecuteAction, state: TaskState, span: Span | None) -> bool:
         """Dispatch one approved write; return True when the run must stop."""
         eid = effect.effect_id
+        # The log `state` was folded from; the marker below is appended at its version, so
+        # nothing can land between this read and the marker.
+        history = self._history
         if (
             effect.index < len(state.action_states)
             and state.action_states[effect.index] is ActionState.DISPATCHED
@@ -440,7 +446,7 @@ class Worker:
                 reason="dispatched without a recorded outcome",
             )
             return False
-        reason = self._verify(effect, self._clock.now_ms())
+        reason = self._verify(effect, self._clock.now_ms(), history)
         if reason is not None:
             self._outcome(span, "rejected")
             self._emit(
@@ -452,11 +458,19 @@ class Worker:
             self._outcome(span, "lease_too_short")
             return True
         self._fire("before_dispatch")
-        marker = self._emit(state, eid, ActionDispatched, retry=False, key=effect.key)
+        marker = self._emit(
+            state,
+            eid,
+            ActionDispatched,
+            retry=False,
+            key=effect.key,
+            approval_id=effect.approval_id,
+            index=effect.index,
+        )
         if marker is None:
             return False
         self._fire("after_dispatch")
-        refusal = self._refuse_call(effect, marker.at)
+        refusal = self._refuse_call(effect, marker.at, history)
         if refusal is not None:
             # The action stays DISPATCHED: the next pass records it as unknown and
             # reconciles it, so a call that starts too late is never made at all.
@@ -482,17 +496,25 @@ class Worker:
         self._emit(self.last_state, eid, cls, key=effect.key, **fields)
         return False
 
-    def _verify(self, effect: ExecuteAction, now_ms: int) -> str | None:
-        """Say why the approval does not cover ``effect`` at ``now_ms``, or None if it does."""
+    def _verify(
+        self, effect: ExecuteAction, now_ms: int, history: Sequence[StoredEvent]
+    ) -> str | None:
+        """Say why the approval does not cover ``effect`` at ``now_ms``, or None if it does.
+
+        ``history`` is the log as read before this call's dispatch marker.
+        """
         return verify_execution(
             registry=self._approvals,
             cfg=self._cfg,
             effect=effect,
             now_ms=now_ms,
             authorize=self._authorize,
+            history=history,
         )
 
-    def _refuse_call(self, effect: ExecuteAction, dispatched_at: int) -> str | None:
+    def _refuse_call(
+        self, effect: ExecuteAction, dispatched_at: int, history: Sequence[StoredEvent]
+    ) -> str | None:
         """Say why the call must not start after the marker written at ``dispatched_at``.
 
         First the approval is checked again as of the marker, since a pause before the
@@ -505,7 +527,7 @@ class Worker:
         Returns:
             The span outcome naming the refusal, or None when the call may start.
         """
-        if self._verify(effect, dispatched_at) is not None:
+        if self._verify(effect, dispatched_at, history) is not None:
             return "approval_invalid_at_dispatch"
         now = self._clock.now_ms()
         if (

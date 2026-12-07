@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from sluice.approvals.verify import OTHER_REQUEST
+from sluice.approvals.verify import OTHER_REQUEST, REUSED
 from sluice.core.events import ActionRejected
 from sluice.testkit.flaws import ALL, DEFENDED
 from sluice.testkit.sim import SimConfig, run_seed
@@ -21,7 +21,7 @@ EXPECTED = {
     "ignore_cancel": {"R8"},
     "drop_tool_result": {"R5"},
     "trust_search_index": {"R1"},
-    "ignore_record_request": {"R2"},
+    "unchecked_grant": {"R2"},
 }
 
 # Cancels are rare at the default rate, so ignore_cancel needs a cancel-heavy profile.
@@ -33,7 +33,11 @@ PROFILE: dict[str, dict[str, Any]] = {
 }
 
 # The words of the real worker's refusal that stops each defended flaw.
-STOPPED_BY = {"no_request_binding": OTHER_REQUEST}
+STOPPED_BY = {
+    "blind_retry": REUSED,
+    "replay_resends": REUSED,
+    "no_request_binding": OTHER_REQUEST,
+}
 
 
 def test_every_flaw_has_an_expectation() -> None:

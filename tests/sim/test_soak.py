@@ -7,7 +7,9 @@ from collections import Counter
 
 import pytest
 
-from sluice.core.model import TaskStatus
+from sluice.approvals.verify import OTHER_REQUEST, REUSED
+from sluice.core.events import ActionDispatched, ActionRejected, ReconcileResolved
+from sluice.core.model import Outcome, TaskStatus
 from sluice.testkit.sim import (
     WORKER_HOOK_POINTS,
     SimConfig,
@@ -30,6 +32,35 @@ def assert_clean(results: list[SimResult]) -> None:
 def test_soak_seeds_hold_all_invariants() -> None:
     n = int(os.environ.get("SLUICE_SOAK_SEEDS", "50"))
     assert_clean([run_seed(SimConfig(seed=s)) for s in range(n)])
+
+
+@pytest.mark.soak
+def test_soak_grant_checks_never_refuse_a_legitimate_write() -> None:
+    # Without rebound replays nothing forges a grant, so a refusal by the request or reuse
+    # check would be a false alarm. It breaks no invariant (the task only stops), hence
+    # this separate check, over every hook point a pause may hit.
+    n = int(os.environ.get("SLUICE_SOAK_SEEDS", "50"))
+    results = [
+        run_seed(SimConfig(seed=s, p_rebound_replay=0.0, pause_within_lease_at=WORKER_HOOK_POINTS))
+        for s in range(n)
+    ]
+    assert_clean(results)
+    false_alarms = [
+        (r.seed, se.event.reason)
+        for r in results
+        for se in r.events
+        if isinstance(se.event, ActionRejected)
+        and (REUSED in se.event.reason or OTHER_REQUEST in se.event.reason)
+    ]
+    assert not false_alarms, f"seed {false_alarms[0][0]}: {false_alarms[0][1]}"
+    dispatches = sum(isinstance(se.event, ActionDispatched) for r in results for se in r.events)
+    absent = sum(
+        isinstance(se.event, ReconcileResolved) and se.event.outcome is Outcome.ABSENT
+        for r in results
+        for se in r.events
+    )
+    assert dispatches > n, dispatches
+    assert absent > 0, "no reconcile found a write absent, so no re-dispatch was checked"
 
 
 @pytest.mark.soak
