@@ -12,10 +12,17 @@ from sluice.approvals.records import ApprovalRecord, MemoryApprovals
 from sluice.approvals.verify import verify_execution
 from sluice.core.config import KernelConfig
 from sluice.core.effects import ExecuteAction, PrepareActions, RequestApproval
-from sluice.core.events import ApprovalDecided
-from sluice.core.model import Action, Decision, TaskStatus
+from sluice.core.events import (
+    ActionCommitted,
+    ActionDispatched,
+    ActionOutcomeUnknown,
+    ApprovalDecided,
+    Event,
+    ReconcileResolved,
+)
+from sluice.core.model import Action, Decision, Outcome, TaskStatus
 from sluice.core.step import fold
-from sluice.store.base import VersionConflict
+from sluice.store.base import EXTERNAL_EPOCH, StoredEvent, VersionConflict
 from sluice.store.memory import MemoryStore
 from tests.unit.helpers import SPECS, action_for, prepared, replied, submitted, w
 
@@ -231,13 +238,20 @@ def test_verify_passes_for_matching_record() -> None:
     registry = MemoryApprovals()
     registry.put(record)
     assert (
-        verify_execution(registry=registry, cfg=CFG, effect=effect, now_ms=999, authorize=_allow)
+        verify_execution(
+            registry=registry, cfg=CFG, effect=effect, now_ms=999, authorize=_allow, history=()
+        )
         is None
     )
     other_call_id = replace(effect, action=replace(effect.action, call_id="different"))
     assert (
         verify_execution(
-            registry=registry, cfg=CFG, effect=other_call_id, now_ms=999, authorize=_allow
+            registry=registry,
+            cfg=CFG,
+            effect=other_call_id,
+            now_ms=999,
+            authorize=_allow,
+            history=(),
         )
         is None
     )
@@ -249,7 +263,7 @@ def test_verify_rejects_records_signed_with_a_rotated_key() -> None:
     registry.put(record)
     rotated = KernelConfig(binding_key=b"another-key-16-by")
     reason = verify_execution(
-        registry=registry, cfg=rotated, effect=effect, now_ms=999, authorize=_allow
+        registry=registry, cfg=rotated, effect=effect, now_ms=999, authorize=_allow, history=()
     )
     assert reason == "hash mismatch"
 
@@ -333,6 +347,97 @@ def test_verify_detects_each_failure(
         effect=effect,
         now_ms=now_ms,
         authorize=lambda approver, action: authorized,
+        history=(),
+    )
+    assert got == reason
+
+
+def _log(*entries: tuple[int, Event]) -> list[StoredEvent]:
+    return [StoredEvent(seq, epoch, event) for seq, (epoch, event) in enumerate(entries, 2)]
+
+
+def _marker(key: str = "key", approval_id: str = "apr-1", index: int = 1) -> ActionDispatched:
+    return ActionDispatched(f"m-{key}-{approval_id}", 10, key, approval_id, index)
+
+
+def _unknown(key: str = "key") -> ActionOutcomeUnknown:
+    return ActionOutcomeUnknown(f"u-{key}", 20, key, "timeout")
+
+
+def _resolved(outcome: Outcome, key: str = "key") -> ReconcileResolved:
+    return ReconcileResolved(f"r-{key}-{outcome}", 30, key, outcome, "")
+
+
+def _committed() -> ActionCommitted:
+    return ActionCommitted("c", 20, "key", "ok")
+
+
+DISPATCHED = "already used: key key was dispatched and not found absent since"
+COMMITTED = "already used: key key committed"
+WORKER, LATER_WORKER, OUTSIDE = 1, 2, EXTERNAL_EPOCH
+
+REUSE_CASES: list[tuple[str, list[StoredEvent], str | None]] = [
+    ("fresh", _log(), None),
+    ("dispatched-not-absent", _log((WORKER, _marker())), DISPATCHED),
+    (
+        "absent-by-worker",
+        _log((WORKER, _marker()), (WORKER, _unknown()), (LATER_WORKER, _resolved(Outcome.ABSENT))),
+        None,
+    ),
+    (
+        "absent-from-outside",
+        _log((WORKER, _marker()), (OUTSIDE, _unknown()), (OUTSIDE, _resolved(Outcome.ABSENT))),
+        DISPATCHED,
+    ),
+    (
+        "absent-for-another-key",
+        _log((WORKER, _marker()), (WORKER, _resolved(Outcome.ABSENT, key="other"))),
+        DISPATCHED,
+    ),
+    (
+        "dispatched-again-after-absent",
+        _log(
+            (WORKER, _marker()),
+            (LATER_WORKER, _resolved(Outcome.ABSENT)),
+            (LATER_WORKER, replace(_marker(), event_id="m-again")),
+        ),
+        DISPATCHED,
+    ),
+    ("committed", _log((WORKER, _marker()), (WORKER, _committed())), COMMITTED),
+    (
+        "reconcile-committed",
+        _log((WORKER, _marker()), (WORKER, _unknown()), (WORKER, _resolved(Outcome.COMMITTED))),
+        COMMITTED,
+    ),
+    (
+        "committed-then-absent",
+        _log(
+            (WORKER, _marker()), (WORKER, _committed()), (LATER_WORKER, _resolved(Outcome.ABSENT))
+        ),
+        COMMITTED,
+    ),
+    (
+        "other-key-same-slot",
+        _log((WORKER, _marker(key="other"))),
+        "already used: approval apr-1 ran action 1 under key other",
+    ),
+    ("other-key-other-approval", _log((WORKER, _marker(key="other", approval_id="apr-0"))), None),
+    ("legacy-marker-other-key", _log((WORKER, ActionDispatched("m", 10, "other"))), None),
+    ("legacy-marker-same-key", _log((WORKER, ActionDispatched("m", 10, "key"))), DISPATCHED),
+]
+
+
+@pytest.mark.parametrize(
+    ("history", "reason"),
+    [(h, r) for _, h, r in REUSE_CASES],
+    ids=[name for name, _, _ in REUSE_CASES],
+)
+def test_verify_allows_each_grant_once(history: list[StoredEvent], reason: str | None) -> None:
+    record, effect = _record_and_effect()
+    registry = MemoryApprovals()
+    registry.put(record)
+    got = verify_execution(
+        registry=registry, cfg=CFG, effect=effect, now_ms=999, authorize=_allow, history=history
     )
     assert got == reason
 

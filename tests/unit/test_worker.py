@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+from typing import Any
 
 import jsonschema
 import pytest
@@ -39,7 +40,7 @@ from sluice.core.model import (
 from sluice.core.step import fold
 from sluice.models.base import ModelError
 from sluice.models.scripted import ScriptedModel
-from sluice.store.base import Lease
+from sluice.store.base import EXTERNAL_EPOCH, Lease
 from sluice.store.memory import MemoryStore
 from sluice.tools import Absent, ReconcileResult, ToolDef
 from sluice.tools.mcp import _schema_validator
@@ -580,6 +581,60 @@ def test_a_decision_copied_onto_a_later_request_is_refused_at_execution(
     assert len(executed) == 1, "the copied decision authorized a second write"
     (refused,) = [e for e in world.events() if isinstance(e, ActionRejected)]
     assert "answers request" in refused.reason
+    assert state.status is TaskStatus.NEEDS_ATTENTION
+
+
+def test_the_dispatch_marker_names_its_approval_and_index() -> None:
+    world = World()
+    model = ScriptedModel([reply(calls=[WRITE]), reply("written")])
+    worker = to_approval(world, model)
+    approve(world)
+    worker.run(TASK)
+    (decision,) = [e for e in world.events() if isinstance(e, ApprovalDecided)]
+    (marker,) = [e for e in world.events() if isinstance(e, ActionDispatched)]
+    assert (marker.approval_id, marker.index) == (decision.approval_id, 0)
+
+
+class DirectWriteStore(MemoryStore):
+    """Appends external events unchecked, like a write straight into the database."""
+
+    def append_external(self, task_id: str, event: Any, *, expected_version: int) -> int:
+        stored = self._write(task_id, [event], expected_version, EXTERNAL_EPOCH, fenced=False)
+        self._notify(task_id, stored)
+        return expected_version + 1
+
+
+def test_a_forged_absent_does_not_repeat_the_write(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = World(store=DirectWriteStore())
+    model = ScriptedModel([reply(calls=[WRITE]), reply("written"), reply("again")])
+    executed: list[str] = []
+
+    def execute(action: Action, key: str) -> str:
+        executed.append(key)
+        return "set a"
+
+    monkeypatch.setattr(world.registry, "execute", execute)
+    to_approval(world, model)
+    approve(world)
+    forged: list[str] = []
+
+    def forge(point: str, worker: Worker) -> None:
+        # After the target applied the write and before the worker records it.
+        if point != "after_execute" or forged:
+            return
+        state = fold(TASK, world.events(), world.cfg)
+        key = state.action_keys[0]
+        forged.append(key)
+        unknown = ActionOutcomeUnknown("forged-1", 1, key, "forged")
+        absent = ReconcileResolved("forged-2", 1, key, Outcome.ABSENT)
+        world.store.append_external(TASK, unknown, expected_version=state.version)
+        world.store.append_external(TASK, absent, expected_version=state.version + 1)
+
+    state = world.worker(model, worker_id="w2", hook=forge).run(TASK)
+    assert forged, "the forged events were never appended"
+    assert executed == forged, "a forged ABSENT re-ran the write"
+    (refused,) = [e for e in world.events() if isinstance(e, ActionRejected)]
+    assert refused.reason.startswith("approval invalid: already used")
     assert state.status is TaskStatus.NEEDS_ATTENTION
 
 
