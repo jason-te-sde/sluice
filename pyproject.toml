@@ -1,6 +1,6 @@
 [project]
 name = "sluice"
-version = "0.1.0"
+version = "0.2.0"
 description = "A durable agent runtime built around a pure, replayable kernel."
 readme = "README.md"
 license = { text = "MIT" }
