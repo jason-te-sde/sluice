@@ -410,6 +410,7 @@ The CPU model differs from the v0.1.0 pass (Xeon Platinum 8168): the Droplet siz
 | drill | 2026-12-08T09:39:38+00:00 | 49c3066b759bea7eaa9619297d694002fbe0fd3a |
 | recovery | 2026-12-08T09:49:38+00:00 | 49c3066b759bea7eaa9619297d694002fbe0fd3a |
 | drill, managed PostgreSQL | 2026-12-08T11:07:11+00:00 | 49c3066b759bea7eaa9619297d694002fbe0fd3a |
+| recovery, managed PostgreSQL | 2026-12-08T11:23:27+00:00 | 49c3066b759bea7eaa9619297d694002fbe0fd3a |
 
 ### Crash drill (v0.2.0)
 
@@ -456,6 +457,18 @@ The same drill with both the event store and the drill's target tables in a Digi
 | Reconcile resolutions in task logs | 127 |
 
 Every worker B exited with status 0. The seed is the same as in the local run, and so are the kill delays (p50 224.435 ms, p99 397.200 ms). There were fewer reconcile resolutions than locally (127 against 223). A likely reason, not measured here: every store operation costs about 40 ms more against the managed cluster, so worker A had dispatched fewer writes by the time it was killed. The result JSON does not record how far worker A got. The run took 976 s.
+
+### Recovery time with a managed PostgreSQL (v0.2.0)
+
+The same cluster and connection as the drill above. Milliseconds, as in the local table. The result JSON is `results/linux-do-c4-v0.2.0/recovery-managed-pg.json`.
+
+| Log events | Trials done / failed | (a) p50 | (a) p99 | (b) p50 | (b) p99 |
+| --- | --- | --- | --- | --- | --- |
+| 10 | 50 / 0 | 481.745262 | 678.199806 | 98.39413 | 203.205949 |
+| 100 | 50 / 0 | 485.991314 | 926.998034 | 100.270455 | 274.049907 |
+| 1000 | 50 / 0 | 568.92203 | 841.429402 | 166.97772 | 260.844367 |
+
+Against the local cluster on the same Droplet, (b) p50 is higher by 83.033 ms at 10 events, 80.022 ms at 100 and 94.260 ms at 1,000. Unlike the local table, (b) p50 is a little higher than in the v0.1.0 managed run (98.394 against 86.404 ms at 10 events, 166.978 against 160.832 ms at 1,000); that run used another cluster of the same size. The run took 11_519 s, most of it building the 1,000-event logs before their trials.
 
 ### Machine state (v0.2.0)
 
@@ -507,10 +520,26 @@ after:
  11:23:27 up  1:45,  1 user,  load average: 0.06, 0.17, 0.45
 ```
 
+Recovery, managed PostgreSQL:
+
+```
+date_utc: 2026-12-08T11:23:27Z
+waits: 0 x 60s
+ 11:23:27 up  1:45,  1 user,  load average: 0.06, 0.17, 0.45
+%CPU COMMAND
+ 0.1 systemd-resolve
+ 0.1 rcu_preempt
+ 0.0 systemd
+ 0.0 fwupd
+ 0.0 kworker/2:2-cgroup_free
+after:
+ 14:35:26 up  4:57,  1 user,  load average: 0.40, 0.44, 0.45
+```
+
 ### Method notes (v0.2.0)
 
-- Order: crash drill, then recovery, on one Postgres cluster from `scripts/pgtest.sh`, which was stopped afterwards; then the crash drill against the managed cluster. All started on the first load check (0 waits). Setup and the machine-state command are as in the [Linux pass](#method-notes-linux).
-- The driver ran recovery with a 2-hour limit; it finished on its own.
+- Order: crash drill, then recovery, on one Postgres cluster from `scripts/pgtest.sh`, which was stopped afterwards; then the crash drill and recovery against the managed cluster, which was deleted afterwards. All started on the first load check (0 waits). Setup and the machine-state command are as in the [Linux pass](#method-notes-linux).
+- The driver ran the local recovery with a 2-hour limit and the managed one with a 10-hour limit; both finished on their own.
 
 ## How to reproduce
 
