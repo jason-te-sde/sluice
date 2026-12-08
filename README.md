@@ -94,7 +94,16 @@ Details: [0004](docs/design/0004-reconcile-before-retry.md). The boundary of the
 
 One worker; the Postgres store opens a connection per operation. Full tables, method, machine state and deviations: [`docs/benchmarks/results.md`](docs/benchmarks/results.md).
 
-On Linux, a DigitalOcean c-4 Droplet (4 dedicated vCPUs), at v0.1.0:
+On Linux, a DigitalOcean c-4 Droplet (4 dedicated vCPUs), at v0.2.0:
+
+| Measure | Result |
+| --- | --- |
+| Crash drill: 200 SIGKILLs at random moments, three-action plans, injected timeouts | 200 of 200 tasks DONE, 600 commits, 0 duplicate commits, 223 reconcile resolutions |
+| Crash drill, store and target in a DigitalOcean Managed PostgreSQL 17.12 over TLS | 200 of 200 tasks DONE, 600 commits, 0 duplicate commits, 127 reconcile resolutions |
+| Recovery, lease acquired to first append, local Postgres 17.12, 50 trials per size | p50 15.4 ms at 10 events, 20.2 ms at 100, 72.7 ms at 1,000 |
+| Recovery, same measure, against the managed PostgreSQL | p50 98.4 ms at 10 events, 100.3 ms at 100, 167.0 ms at 1,000; 150 of 150 trials completed |
+
+At v0.1.0, on another c-4 (a different CPU model):
 
 | Measure | Result |
 | --- | --- |

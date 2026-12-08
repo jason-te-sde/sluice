@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Other
+
+- Benchmarks: the crash drill and recovery re-run at v0.2.0 on a DigitalOcean c-4 Droplet, against local Postgres and against a managed PostgreSQL over TLS. Both drills: 200 kills, 0 duplicate commits. Recovery: 300 of 300 trials completed.
+
 ## 0.2.0
 
 ### Security
