@@ -1,0 +1,984 @@
+{
+  "benchmark": "recovery",
+  "environment": {
+    "cpu_count": 4,
+    "git_sha": "49c3066b759bea7eaa9619297d694002fbe0fd3a",
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.39",
+    "postgres": "17.12 (Ubuntu 17.12-1.pgdg24.04+1)",
+    "python": "3.12.14"
+  },
+  "parameters": {
+    "execute_timeout_ms": 200,
+    "kill_after_extra_events": "1..5",
+    "lease_ttl_ms": 1500,
+    "log_lengths": [
+      10,
+      100,
+      1000
+    ],
+    "max_steps": "32 + scripted reads",
+    "trials_per_length": 50,
+    "unit": "milliseconds"
+  },
+  "results": [
+    {
+      "lease_to_first_append_ms": {
+        "n": 50,
+        "p50": 15.360924,
+        "p99": 20.603068
+      },
+      "log_events": 10,
+      "scripted_reads": 30,
+      "spawn_to_first_append_ms": {
+        "n": 50,
+        "p50": 278.857452,
+        "p99": 290.030842
+      },
+      "trials": [
+        {
+          "events_at_kill": 15,
+          "lease_to_first_append_ms": 14.840943,
+          "spawn_to_first_append_ms": 279.503516,
+          "task": "rec10-1a2550f0a1e-0"
+        },
+        {
+          "events_at_kill": 15,
+          "lease_to_first_append_ms": 15.259199,
+          "spawn_to_first_append_ms": 279.99939,
+          "task": "rec10-1a2550f0a1e-1"
+        },
+        {
+          "events_at_kill": 12,
+          "lease_to_first_append_ms": 17.67922,
+          "spawn_to_first_append_ms": 279.298085,
+          "task": "rec10-1a2550f0a1e-2"
+        },
+        {
+          "events_at_kill": 12,
+          "lease_to_first_append_ms": 17.721093,
+          "spawn_to_first_append_ms": 277.033776,
+          "task": "rec10-1a2550f0a1e-3"
+        },
+        {
+          "events_at_kill": 14,
+          "lease_to_first_append_ms": 18.29021,
+          "spawn_to_first_append_ms": 278.942527,
+          "task": "rec10-1a2550f0a1e-4"
+        },
+        {
+          "events_at_kill": 12,
+          "lease_to_first_append_ms": 19.692891,
+          "spawn_to_first_append_ms": 284.451836,
+          "task": "rec10-1a2550f0a1e-5"
+        },
+        {
+          "events_at_kill": 13,
+          "lease_to_first_append_ms": 14.704995,
+          "spawn_to_first_append_ms": 275.448188,
+          "task": "rec10-1a2550f0a1e-6"
+        },
+        {
+          "events_at_kill": 15,
+          "lease_to_first_append_ms": 14.390868,
+          "spawn_to_first_append_ms": 275.978368,
+          "task": "rec10-1a2550f0a1e-7"
+        },
+        {
+          "events_at_kill": 15,
+          "lease_to_first_append_ms": 14.102914,
+          "spawn_to_first_append_ms": 272.725188,
+          "task": "rec10-1a2550f0a1e-8"
+        },
+        {
+          "events_at_kill": 14,
+          "lease_to_first_append_ms": 20.603068,
+          "spawn_to_first_append_ms": 282.364549,
+          "task": "rec10-1a2550f0a1e-9"
+        },
+        {
+          "events_at_kill": 14,
+          "lease_to_first_append_ms": 19.51686,
+          "spawn_to_first_append_ms": 287.554198,
+          "task": "rec10-1a2550f0a1e-10"
+        },
+        {
+          "events_at_kill": 13,
+          "lease_to_first_append_ms": 15.077833,
+          "spawn_to_first_append_ms": 278.812011,
+          "task": "rec10-1a2550f0a1e-11"
+        },
+        {
+          "events_at_kill": 11,
+          "lease_to_first_append_ms": 15.708198,
+          "spawn_to_first_append_ms": 279.076647,
+          "task": "rec10-1a2550f0a1e-12"
+        },
+        {
+          "events_at_kill": 13,
+          "lease_to_first_append_ms": 15.367974,
+          "spawn_to_first_append_ms": 273.108771,
+          "task": "rec10-1a2550f0a1e-13"
+        },
+        {
+          "events_at_kill": 13,
+          "lease_to_first_append_ms": 15.421541,
+          "spawn_to_first_append_ms": 281.095046,
+          "task": "rec10-1a2550f0a1e-14"
+        },
+        {
+          "events_at_kill": 11,
+          "lease_to_first_append_ms": 14.089243,
+          "spawn_to_first_append_ms": 269.556844,
+          "task": "rec10-1a2550f0a1e-15"
+        },
+        {
+          "events_at_kill": 12,
+          "lease_to_first_append_ms": 18.371528,
+          "spawn_to_first_append_ms": 280.360316,
+          "task": "rec10-1a2550f0a1e-16"
+        },
+        {
+          "events_at_kill": 12,
+          "lease_to_first_append_ms": 18.659458,
+          "spawn_to_first_append_ms": 283.502909,
+          "task": "rec10-1a2550f0a1e-17"
+        },
+        {
+          "events_at_kill": 13,
+          "lease_to_first_append_ms": 15.194353,
+          "spawn_to_first_append_ms": 278.944125,
+          "task": "rec10-1a2550f0a1e-18"
+        },
+        {
+          "events_at_kill": 11,
+          "lease_to_first_append_ms": 14.86495,
+          "spawn_to_first_append_ms": 273.195043,
+          "task": "rec10-1a2550f0a1e-19"
+        },
+        {
+          "events_at_kill": 12,
+          "lease_to_first_append_ms": 18.094941,
+          "spawn_to_first_append_ms": 281.008321,
+          "task": "rec10-1a2550f0a1e-20"
+        },
+        {
+          "events_at_kill": 11,
+          "lease_to_first_append_ms": 14.6857,
+          "spawn_to_first_append_ms": 276.363002,
+          "task": "rec10-1a2550f0a1e-21"
+        },
+        {
+          "events_at_kill": 11,
+          "lease_to_first_append_ms": 13.735739,
+          "spawn_to_first_append_ms": 267.63747,
+          "task": "rec10-1a2550f0a1e-22"
+        },
+        {
+          "events_at_kill": 11,
+          "lease_to_first_append_ms": 14.460251,
+          "spawn_to_first_append_ms": 271.740091,
+          "task": "rec10-1a2550f0a1e-23"
+        },
+        {
+          "events_at_kill": 11,
+          "lease_to_first_append_ms": 15.360924,
+          "spawn_to_first_append_ms": 277.465348,
+          "task": "rec10-1a2550f0a1e-24"
+        },
+        {
+          "events_at_kill": 14,
+          "lease_to_first_append_ms": 19.151947,
+          "spawn_to_first_append_ms": 284.568824,
+          "task": "rec10-1a2550f0a1e-25"
+        },
+        {
+          "events_at_kill": 12,
+          "lease_to_first_append_ms": 17.825754,
+          "spawn_to_first_append_ms": 282.69752,
+          "task": "rec10-1a2550f0a1e-26"
+        },
+        {
+          "events_at_kill": 14,
+          "lease_to_first_append_ms": 18.584242,
+          "spawn_to_first_append_ms": 279.991034,
+          "task": "rec10-1a2550f0a1e-27"
+        },
+        {
+          "events_at_kill": 11,
+          "lease_to_first_append_ms": 14.228763,
+          "spawn_to_first_append_ms": 274.999131,
+          "task": "rec10-1a2550f0a1e-28"
+        },
+        {
+          "events_at_kill": 13,
+          "lease_to_first_append_ms": 15.122943,
+          "spawn_to_first_append_ms": 281.123479,
+          "task": "rec10-1a2550f0a1e-29"
+        },
+        {
+          "events_at_kill": 12,
+          "lease_to_first_append_ms": 19.769355,
+          "spawn_to_first_append_ms": 278.857452,
+          "task": "rec10-1a2550f0a1e-30"
+        },
+        {
+          "events_at_kill": 14,
+          "lease_to_first_append_ms": 18.830496,
+          "spawn_to_first_append_ms": 281.411122,
+          "task": "rec10-1a2550f0a1e-31"
+        },
+        {
+          "events_at_kill": 11,
+          "lease_to_first_append_ms": 15.17092,
+          "spawn_to_first_append_ms": 278.06063,
+          "task": "rec10-1a2550f0a1e-32"
+        },
+        {
+          "events_at_kill": 13,
+          "lease_to_first_append_ms": 14.479613,
+          "spawn_to_first_append_ms": 280.707572,
+          "task": "rec10-1a2550f0a1e-33"
+        },
+        {
+          "events_at_kill": 15,
+          "lease_to_first_append_ms": 14.423906,
+          "spawn_to_first_append_ms": 278.102314,
+          "task": "rec10-1a2550f0a1e-34"
+        },
+        {
+          "events_at_kill": 13,
+          "lease_to_first_append_ms": 15.639896,
+          "spawn_to_first_append_ms": 279.989614,
+          "task": "rec10-1a2550f0a1e-35"
+        },
+        {
+          "events_at_kill": 11,
+          "lease_to_first_append_ms": 15.04483,
+          "spawn_to_first_append_ms": 273.715479,
+          "task": "rec10-1a2550f0a1e-36"
+        },
+        {
+          "events_at_kill": 11,
+          "lease_to_first_append_ms": 14.928894,
+          "spawn_to_first_append_ms": 283.7576,
+          "task": "rec10-1a2550f0a1e-37"
+        },
+        {
+          "events_at_kill": 14,
+          "lease_to_first_append_ms": 18.423199,
+          "spawn_to_first_append_ms": 276.239424,
+          "task": "rec10-1a2550f0a1e-38"
+        },
+        {
+          "events_at_kill": 11,
+          "lease_to_first_append_ms": 14.862,
+          "spawn_to_first_append_ms": 272.19431,
+          "task": "rec10-1a2550f0a1e-39"
+        },
+        {
+          "events_at_kill": 15,
+          "lease_to_first_append_ms": 16.271506,
+          "spawn_to_first_append_ms": 285.422287,
+          "task": "rec10-1a2550f0a1e-40"
+        },
+        {
+          "events_at_kill": 15,
+          "lease_to_first_append_ms": 14.450078,
+          "spawn_to_first_append_ms": 272.85246,
+          "task": "rec10-1a2550f0a1e-41"
+        },
+        {
+          "events_at_kill": 13,
+          "lease_to_first_append_ms": 15.18128,
+          "spawn_to_first_append_ms": 280.689081,
+          "task": "rec10-1a2550f0a1e-42"
+        },
+        {
+          "events_at_kill": 15,
+          "lease_to_first_append_ms": 14.988606,
+          "spawn_to_first_append_ms": 274.654772,
+          "task": "rec10-1a2550f0a1e-43"
+        },
+        {
+          "events_at_kill": 11,
+          "lease_to_first_append_ms": 15.682796,
+          "spawn_to_first_append_ms": 282.240033,
+          "task": "rec10-1a2550f0a1e-44"
+        },
+        {
+          "events_at_kill": 12,
+          "lease_to_first_append_ms": 17.551475,
+          "spawn_to_first_append_ms": 274.293581,
+          "task": "rec10-1a2550f0a1e-45"
+        },
+        {
+          "events_at_kill": 14,
+          "lease_to_first_append_ms": 17.685872,
+          "spawn_to_first_append_ms": 274.410046,
+          "task": "rec10-1a2550f0a1e-46"
+        },
+        {
+          "events_at_kill": 12,
+          "lease_to_first_append_ms": 18.482537,
+          "spawn_to_first_append_ms": 290.030842,
+          "task": "rec10-1a2550f0a1e-47"
+        },
+        {
+          "events_at_kill": 14,
+          "lease_to_first_append_ms": 18.142649,
+          "spawn_to_first_append_ms": 278.279873,
+          "task": "rec10-1a2550f0a1e-48"
+        },
+        {
+          "events_at_kill": 15,
+          "lease_to_first_append_ms": 14.557964,
+          "spawn_to_first_append_ms": 273.922235,
+          "task": "rec10-1a2550f0a1e-49"
+        }
+      ],
+      "trials_completed": 50,
+      "trials_failed": 0,
+      "trials_requested": 50
+    },
+    {
+      "lease_to_first_append_ms": {
+        "n": 50,
+        "p50": 20.248634,
+        "p99": 25.228108
+      },
+      "log_events": 100,
+      "scripted_reads": 120,
+      "spawn_to_first_append_ms": {
+        "n": 50,
+        "p50": 283.193681,
+        "p99": 297.669686
+      },
+      "trials": [
+        {
+          "events_at_kill": 103,
+          "lease_to_first_append_ms": 18.420393,
+          "spawn_to_first_append_ms": 278.511547,
+          "task": "rec100-1a25510d20c-0"
+        },
+        {
+          "events_at_kill": 101,
+          "lease_to_first_append_ms": 19.680801,
+          "spawn_to_first_append_ms": 280.053901,
+          "task": "rec100-1a25510d20c-1"
+        },
+        {
+          "events_at_kill": 102,
+          "lease_to_first_append_ms": 24.2984,
+          "spawn_to_first_append_ms": 289.70828,
+          "task": "rec100-1a25510d20c-2"
+        },
+        {
+          "events_at_kill": 105,
+          "lease_to_first_append_ms": 20.957375,
+          "spawn_to_first_append_ms": 279.728332,
+          "task": "rec100-1a25510d20c-3"
+        },
+        {
+          "events_at_kill": 101,
+          "lease_to_first_append_ms": 20.248634,
+          "spawn_to_first_append_ms": 279.250089,
+          "task": "rec100-1a25510d20c-4"
+        },
+        {
+          "events_at_kill": 104,
+          "lease_to_first_append_ms": 22.689185,
+          "spawn_to_first_append_ms": 289.298663,
+          "task": "rec100-1a25510d20c-5"
+        },
+        {
+          "events_at_kill": 101,
+          "lease_to_first_append_ms": 19.816054,
+          "spawn_to_first_append_ms": 288.056714,
+          "task": "rec100-1a25510d20c-6"
+        },
+        {
+          "events_at_kill": 103,
+          "lease_to_first_append_ms": 19.752688,
+          "spawn_to_first_append_ms": 283.066242,
+          "task": "rec100-1a25510d20c-7"
+        },
+        {
+          "events_at_kill": 104,
+          "lease_to_first_append_ms": 23.900894,
+          "spawn_to_first_append_ms": 296.308925,
+          "task": "rec100-1a25510d20c-8"
+        },
+        {
+          "events_at_kill": 103,
+          "lease_to_first_append_ms": 20.383608,
+          "spawn_to_first_append_ms": 284.848464,
+          "task": "rec100-1a25510d20c-9"
+        },
+        {
+          "events_at_kill": 103,
+          "lease_to_first_append_ms": 19.295987,
+          "spawn_to_first_append_ms": 284.814745,
+          "task": "rec100-1a25510d20c-10"
+        },
+        {
+          "events_at_kill": 101,
+          "lease_to_first_append_ms": 19.468571,
+          "spawn_to_first_append_ms": 283.034431,
+          "task": "rec100-1a25510d20c-11"
+        },
+        {
+          "events_at_kill": 101,
+          "lease_to_first_append_ms": 19.776773,
+          "spawn_to_first_append_ms": 282.291399,
+          "task": "rec100-1a25510d20c-12"
+        },
+        {
+          "events_at_kill": 105,
+          "lease_to_first_append_ms": 19.919216,
+          "spawn_to_first_append_ms": 281.986613,
+          "task": "rec100-1a25510d20c-13"
+        },
+        {
+          "events_at_kill": 105,
+          "lease_to_first_append_ms": 20.993856,
+          "spawn_to_first_append_ms": 280.730933,
+          "task": "rec100-1a25510d20c-14"
+        },
+        {
+          "events_at_kill": 105,
+          "lease_to_first_append_ms": 20.779076,
+          "spawn_to_first_append_ms": 286.769638,
+          "task": "rec100-1a25510d20c-15"
+        },
+        {
+          "events_at_kill": 105,
+          "lease_to_first_append_ms": 20.572976,
+          "spawn_to_first_append_ms": 284.577326,
+          "task": "rec100-1a25510d20c-16"
+        },
+        {
+          "events_at_kill": 105,
+          "lease_to_first_append_ms": 18.993688,
+          "spawn_to_first_append_ms": 284.157786,
+          "task": "rec100-1a25510d20c-17"
+        },
+        {
+          "events_at_kill": 105,
+          "lease_to_first_append_ms": 22.109396,
+          "spawn_to_first_append_ms": 285.106019,
+          "task": "rec100-1a25510d20c-18"
+        },
+        {
+          "events_at_kill": 105,
+          "lease_to_first_append_ms": 18.540666,
+          "spawn_to_first_append_ms": 282.59024,
+          "task": "rec100-1a25510d20c-19"
+        },
+        {
+          "events_at_kill": 101,
+          "lease_to_first_append_ms": 19.188397,
+          "spawn_to_first_append_ms": 283.630918,
+          "task": "rec100-1a25510d20c-20"
+        },
+        {
+          "events_at_kill": 103,
+          "lease_to_first_append_ms": 20.066366,
+          "spawn_to_first_append_ms": 276.762807,
+          "task": "rec100-1a25510d20c-21"
+        },
+        {
+          "events_at_kill": 104,
+          "lease_to_first_append_ms": 23.642807,
+          "spawn_to_first_append_ms": 283.266789,
+          "task": "rec100-1a25510d20c-22"
+        },
+        {
+          "events_at_kill": 105,
+          "lease_to_first_append_ms": 19.770524,
+          "spawn_to_first_append_ms": 277.370467,
+          "task": "rec100-1a25510d20c-23"
+        },
+        {
+          "events_at_kill": 101,
+          "lease_to_first_append_ms": 20.93105,
+          "spawn_to_first_append_ms": 282.575652,
+          "task": "rec100-1a25510d20c-24"
+        },
+        {
+          "events_at_kill": 103,
+          "lease_to_first_append_ms": 18.369172,
+          "spawn_to_first_append_ms": 280.163495,
+          "task": "rec100-1a25510d20c-25"
+        },
+        {
+          "events_at_kill": 102,
+          "lease_to_first_append_ms": 22.251373,
+          "spawn_to_first_append_ms": 287.431683,
+          "task": "rec100-1a25510d20c-26"
+        },
+        {
+          "events_at_kill": 104,
+          "lease_to_first_append_ms": 23.819422,
+          "spawn_to_first_append_ms": 281.476855,
+          "task": "rec100-1a25510d20c-27"
+        },
+        {
+          "events_at_kill": 104,
+          "lease_to_first_append_ms": 21.704722,
+          "spawn_to_first_append_ms": 282.939235,
+          "task": "rec100-1a25510d20c-28"
+        },
+        {
+          "events_at_kill": 103,
+          "lease_to_first_append_ms": 18.613555,
+          "spawn_to_first_append_ms": 285.516354,
+          "task": "rec100-1a25510d20c-29"
+        },
+        {
+          "events_at_kill": 103,
+          "lease_to_first_append_ms": 20.354567,
+          "spawn_to_first_append_ms": 275.894608,
+          "task": "rec100-1a25510d20c-30"
+        },
+        {
+          "events_at_kill": 102,
+          "lease_to_first_append_ms": 22.758281,
+          "spawn_to_first_append_ms": 295.272015,
+          "task": "rec100-1a25510d20c-31"
+        },
+        {
+          "events_at_kill": 101,
+          "lease_to_first_append_ms": 19.749117,
+          "spawn_to_first_append_ms": 277.194309,
+          "task": "rec100-1a25510d20c-32"
+        },
+        {
+          "events_at_kill": 105,
+          "lease_to_first_append_ms": 20.08438,
+          "spawn_to_first_append_ms": 283.01292,
+          "task": "rec100-1a25510d20c-33"
+        },
+        {
+          "events_at_kill": 102,
+          "lease_to_first_append_ms": 24.294424,
+          "spawn_to_first_append_ms": 290.96212,
+          "task": "rec100-1a25510d20c-34"
+        },
+        {
+          "events_at_kill": 102,
+          "lease_to_first_append_ms": 23.91352,
+          "spawn_to_first_append_ms": 289.357099,
+          "task": "rec100-1a25510d20c-35"
+        },
+        {
+          "events_at_kill": 101,
+          "lease_to_first_append_ms": 19.433778,
+          "spawn_to_first_append_ms": 286.655324,
+          "task": "rec100-1a25510d20c-36"
+        },
+        {
+          "events_at_kill": 102,
+          "lease_to_first_append_ms": 25.228108,
+          "spawn_to_first_append_ms": 293.114217,
+          "task": "rec100-1a25510d20c-37"
+        },
+        {
+          "events_at_kill": 105,
+          "lease_to_first_append_ms": 19.061484,
+          "spawn_to_first_append_ms": 287.607546,
+          "task": "rec100-1a25510d20c-38"
+        },
+        {
+          "events_at_kill": 101,
+          "lease_to_first_append_ms": 18.55656,
+          "spawn_to_first_append_ms": 278.539215,
+          "task": "rec100-1a25510d20c-39"
+        },
+        {
+          "events_at_kill": 102,
+          "lease_to_first_append_ms": 23.988637,
+          "spawn_to_first_append_ms": 283.193681,
+          "task": "rec100-1a25510d20c-40"
+        },
+        {
+          "events_at_kill": 104,
+          "lease_to_first_append_ms": 23.102903,
+          "spawn_to_first_append_ms": 293.550564,
+          "task": "rec100-1a25510d20c-41"
+        },
+        {
+          "events_at_kill": 101,
+          "lease_to_first_append_ms": 20.13733,
+          "spawn_to_first_append_ms": 285.394797,
+          "task": "rec100-1a25510d20c-42"
+        },
+        {
+          "events_at_kill": 104,
+          "lease_to_first_append_ms": 23.087427,
+          "spawn_to_first_append_ms": 282.99369,
+          "task": "rec100-1a25510d20c-43"
+        },
+        {
+          "events_at_kill": 103,
+          "lease_to_first_append_ms": 19.592259,
+          "spawn_to_first_append_ms": 276.395558,
+          "task": "rec100-1a25510d20c-44"
+        },
+        {
+          "events_at_kill": 102,
+          "lease_to_first_append_ms": 22.389641,
+          "spawn_to_first_append_ms": 288.349997,
+          "task": "rec100-1a25510d20c-45"
+        },
+        {
+          "events_at_kill": 105,
+          "lease_to_first_append_ms": 19.362098,
+          "spawn_to_first_append_ms": 281.865997,
+          "task": "rec100-1a25510d20c-46"
+        },
+        {
+          "events_at_kill": 103,
+          "lease_to_first_append_ms": 21.02425,
+          "spawn_to_first_append_ms": 288.550419,
+          "task": "rec100-1a25510d20c-47"
+        },
+        {
+          "events_at_kill": 105,
+          "lease_to_first_append_ms": 18.738076,
+          "spawn_to_first_append_ms": 278.566847,
+          "task": "rec100-1a25510d20c-48"
+        },
+        {
+          "events_at_kill": 105,
+          "lease_to_first_append_ms": 21.660377,
+          "spawn_to_first_append_ms": 297.669686,
+          "task": "rec100-1a25510d20c-49"
+        }
+      ],
+      "trials_completed": 50,
+      "trials_failed": 0,
+      "trials_requested": 50
+    },
+    {
+      "lease_to_first_append_ms": {
+        "n": 50,
+        "p50": 72.718127,
+        "p99": 77.582181
+      },
+      "log_events": 1000,
+      "scripted_reads": 1020,
+      "spawn_to_first_append_ms": {
+        "n": 50,
+        "p50": 349.6631,
+        "p99": 358.894583
+      },
+      "trials": [
+        {
+          "events_at_kill": 1004,
+          "lease_to_first_append_ms": 73.415538,
+          "spawn_to_first_append_ms": 355.63649,
+          "task": "rec1000-1a255146406-0"
+        },
+        {
+          "events_at_kill": 1001,
+          "lease_to_first_append_ms": 72.738686,
+          "spawn_to_first_append_ms": 350.998046,
+          "task": "rec1000-1a255146406-1"
+        },
+        {
+          "events_at_kill": 1004,
+          "lease_to_first_append_ms": 73.186539,
+          "spawn_to_first_append_ms": 350.090598,
+          "task": "rec1000-1a255146406-2"
+        },
+        {
+          "events_at_kill": 1003,
+          "lease_to_first_append_ms": 70.485189,
+          "spawn_to_first_append_ms": 349.6631,
+          "task": "rec1000-1a255146406-3"
+        },
+        {
+          "events_at_kill": 1005,
+          "lease_to_first_append_ms": 72.585396,
+          "spawn_to_first_append_ms": 351.841774,
+          "task": "rec1000-1a255146406-4"
+        },
+        {
+          "events_at_kill": 1001,
+          "lease_to_first_append_ms": 69.783425,
+          "spawn_to_first_append_ms": 345.45299,
+          "task": "rec1000-1a255146406-5"
+        },
+        {
+          "events_at_kill": 1003,
+          "lease_to_first_append_ms": 69.262464,
+          "spawn_to_first_append_ms": 345.408591,
+          "task": "rec1000-1a255146406-6"
+        },
+        {
+          "events_at_kill": 1005,
+          "lease_to_first_append_ms": 71.518901,
+          "spawn_to_first_append_ms": 351.815494,
+          "task": "rec1000-1a255146406-7"
+        },
+        {
+          "events_at_kill": 1005,
+          "lease_to_first_append_ms": 70.671433,
+          "spawn_to_first_append_ms": 346.977674,
+          "task": "rec1000-1a255146406-8"
+        },
+        {
+          "events_at_kill": 1004,
+          "lease_to_first_append_ms": 74.776729,
+          "spawn_to_first_append_ms": 355.712815,
+          "task": "rec1000-1a255146406-9"
+        },
+        {
+          "events_at_kill": 1002,
+          "lease_to_first_append_ms": 75.962201,
+          "spawn_to_first_append_ms": 357.850668,
+          "task": "rec1000-1a255146406-10"
+        },
+        {
+          "events_at_kill": 1001,
+          "lease_to_first_append_ms": 69.005019,
+          "spawn_to_first_append_ms": 346.279288,
+          "task": "rec1000-1a255146406-11"
+        },
+        {
+          "events_at_kill": 1002,
+          "lease_to_first_append_ms": 74.673015,
+          "spawn_to_first_append_ms": 351.821029,
+          "task": "rec1000-1a255146406-12"
+        },
+        {
+          "events_at_kill": 1003,
+          "lease_to_first_append_ms": 71.453416,
+          "spawn_to_first_append_ms": 349.070898,
+          "task": "rec1000-1a255146406-13"
+        },
+        {
+          "events_at_kill": 1005,
+          "lease_to_first_append_ms": 73.131878,
+          "spawn_to_first_append_ms": 349.444599,
+          "task": "rec1000-1a255146406-14"
+        },
+        {
+          "events_at_kill": 1003,
+          "lease_to_first_append_ms": 73.781369,
+          "spawn_to_first_append_ms": 348.051038,
+          "task": "rec1000-1a255146406-15"
+        },
+        {
+          "events_at_kill": 1001,
+          "lease_to_first_append_ms": 69.967798,
+          "spawn_to_first_append_ms": 353.948548,
+          "task": "rec1000-1a255146406-16"
+        },
+        {
+          "events_at_kill": 1002,
+          "lease_to_first_append_ms": 75.826794,
+          "spawn_to_first_append_ms": 349.495162,
+          "task": "rec1000-1a255146406-17"
+        },
+        {
+          "events_at_kill": 1003,
+          "lease_to_first_append_ms": 70.997533,
+          "spawn_to_first_append_ms": 349.917009,
+          "task": "rec1000-1a255146406-18"
+        },
+        {
+          "events_at_kill": 1002,
+          "lease_to_first_append_ms": 74.617966,
+          "spawn_to_first_append_ms": 347.429625,
+          "task": "rec1000-1a255146406-19"
+        },
+        {
+          "events_at_kill": 1002,
+          "lease_to_first_append_ms": 74.507204,
+          "spawn_to_first_append_ms": 348.92505,
+          "task": "rec1000-1a255146406-20"
+        },
+        {
+          "events_at_kill": 1002,
+          "lease_to_first_append_ms": 77.582181,
+          "spawn_to_first_append_ms": 353.846755,
+          "task": "rec1000-1a255146406-21"
+        },
+        {
+          "events_at_kill": 1002,
+          "lease_to_first_append_ms": 73.903671,
+          "spawn_to_first_append_ms": 355.575889,
+          "task": "rec1000-1a255146406-22"
+        },
+        {
+          "events_at_kill": 1003,
+          "lease_to_first_append_ms": 71.719614,
+          "spawn_to_first_append_ms": 354.456823,
+          "task": "rec1000-1a255146406-23"
+        },
+        {
+          "events_at_kill": 1002,
+          "lease_to_first_append_ms": 74.895785,
+          "spawn_to_first_append_ms": 351.781867,
+          "task": "rec1000-1a255146406-24"
+        },
+        {
+          "events_at_kill": 1002,
+          "lease_to_first_append_ms": 76.336299,
+          "spawn_to_first_append_ms": 358.223457,
+          "task": "rec1000-1a255146406-25"
+        },
+        {
+          "events_at_kill": 1005,
+          "lease_to_first_append_ms": 71.606479,
+          "spawn_to_first_append_ms": 343.769598,
+          "task": "rec1000-1a255146406-26"
+        },
+        {
+          "events_at_kill": 1004,
+          "lease_to_first_append_ms": 73.99983,
+          "spawn_to_first_append_ms": 349.067703,
+          "task": "rec1000-1a255146406-27"
+        },
+        {
+          "events_at_kill": 1005,
+          "lease_to_first_append_ms": 70.317589,
+          "spawn_to_first_append_ms": 345.462345,
+          "task": "rec1000-1a255146406-28"
+        },
+        {
+          "events_at_kill": 1003,
+          "lease_to_first_append_ms": 71.136168,
+          "spawn_to_first_append_ms": 348.975252,
+          "task": "rec1000-1a255146406-29"
+        },
+        {
+          "events_at_kill": 1002,
+          "lease_to_first_append_ms": 74.277794,
+          "spawn_to_first_append_ms": 353.698235,
+          "task": "rec1000-1a255146406-30"
+        },
+        {
+          "events_at_kill": 1005,
+          "lease_to_first_append_ms": 71.981696,
+          "spawn_to_first_append_ms": 345.598835,
+          "task": "rec1000-1a255146406-31"
+        },
+        {
+          "events_at_kill": 1002,
+          "lease_to_first_append_ms": 74.473839,
+          "spawn_to_first_append_ms": 358.894583,
+          "task": "rec1000-1a255146406-32"
+        },
+        {
+          "events_at_kill": 1002,
+          "lease_to_first_append_ms": 73.632435,
+          "spawn_to_first_append_ms": 346.914452,
+          "task": "rec1000-1a255146406-33"
+        },
+        {
+          "events_at_kill": 1002,
+          "lease_to_first_append_ms": 74.013399,
+          "spawn_to_first_append_ms": 348.411564,
+          "task": "rec1000-1a255146406-34"
+        },
+        {
+          "events_at_kill": 1004,
+          "lease_to_first_append_ms": 75.009766,
+          "spawn_to_first_append_ms": 353.416777,
+          "task": "rec1000-1a255146406-35"
+        },
+        {
+          "events_at_kill": 1005,
+          "lease_to_first_append_ms": 68.037826,
+          "spawn_to_first_append_ms": 341.569665,
+          "task": "rec1000-1a255146406-36"
+        },
+        {
+          "events_at_kill": 1005,
+          "lease_to_first_append_ms": 70.450263,
+          "spawn_to_first_append_ms": 341.3695,
+          "task": "rec1000-1a255146406-37"
+        },
+        {
+          "events_at_kill": 1004,
+          "lease_to_first_append_ms": 74.991081,
+          "spawn_to_first_append_ms": 354.166726,
+          "task": "rec1000-1a255146406-38"
+        },
+        {
+          "events_at_kill": 1003,
+          "lease_to_first_append_ms": 71.963046,
+          "spawn_to_first_append_ms": 349.402151,
+          "task": "rec1000-1a255146406-39"
+        },
+        {
+          "events_at_kill": 1004,
+          "lease_to_first_append_ms": 72.718127,
+          "spawn_to_first_append_ms": 343.240674,
+          "task": "rec1000-1a255146406-40"
+        },
+        {
+          "events_at_kill": 1003,
+          "lease_to_first_append_ms": 71.820776,
+          "spawn_to_first_append_ms": 350.176526,
+          "task": "rec1000-1a255146406-41"
+        },
+        {
+          "events_at_kill": 1001,
+          "lease_to_first_append_ms": 72.493239,
+          "spawn_to_first_append_ms": 351.523034,
+          "task": "rec1000-1a255146406-42"
+        },
+        {
+          "events_at_kill": 1004,
+          "lease_to_first_append_ms": 75.192423,
+          "spawn_to_first_append_ms": 351.179322,
+          "task": "rec1000-1a255146406-43"
+        },
+        {
+          "events_at_kill": 1005,
+          "lease_to_first_append_ms": 68.755437,
+          "spawn_to_first_append_ms": 344.163728,
+          "task": "rec1000-1a255146406-44"
+        },
+        {
+          "events_at_kill": 1001,
+          "lease_to_first_append_ms": 72.222447,
+          "spawn_to_first_append_ms": 350.047539,
+          "task": "rec1000-1a255146406-45"
+        },
+        {
+          "events_at_kill": 1001,
+          "lease_to_first_append_ms": 71.611202,
+          "spawn_to_first_append_ms": 348.653985,
+          "task": "rec1000-1a255146406-46"
+        },
+        {
+          "events_at_kill": 1003,
+          "lease_to_first_append_ms": 72.780697,
+          "spawn_to_first_append_ms": 350.311865,
+          "task": "rec1000-1a255146406-47"
+        },
+        {
+          "events_at_kill": 1005,
+          "lease_to_first_append_ms": 68.110177,
+          "spawn_to_first_append_ms": 341.975641,
+          "task": "rec1000-1a255146406-48"
+        },
+        {
+          "events_at_kill": 1004,
+          "lease_to_first_append_ms": 75.326087,
+          "spawn_to_first_append_ms": 351.753477,
+          "task": "rec1000-1a255146406-49"
+        }
+      ],
+      "trials_completed": 50,
+      "trials_failed": 0,
+      "trials_requested": 50
+    }
+  ],
+  "seed": 0,
+  "started_at_utc": "2026-12-08T09:49:38+00:00"
+}
