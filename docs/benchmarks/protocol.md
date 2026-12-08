@@ -112,6 +112,36 @@ Whether SIGKILLs at random times ever cause a write to be applied twice.
   published as a number: the seed and task are recorded, and the defect is debugged and fixed
   at its root first.
 
+## 5. Crash-drill soak
+
+Whether 72 hours of crash drills, run back to back on one machine, ever apply a write twice or
+leave a task stuck. Added after the first four benchmarks had been published, and committed
+before the first soak run.
+
+- **Runs.** The crash drill of section 4, unchanged: 200 trials per run with the same kill
+  window, fault rates, lease and timeouts. Runs follow each other with `--seed 1`,
+  `--seed 2`, and so on, on one Postgres cluster from `scripts/pgtest.sh` on the same
+  machine. Each run empties the target's tables when it starts, so duplicates are counted
+  within a run. Task ids are unique across runs.
+- **Duration.** 72 hours from the start of the first run. A new run starts only while at
+  least 15 minutes remain, and the last run is allowed to finish.
+- **Limits.** Each run has a 30-minute limit; a normal run takes about 11 minutes on a
+  4-vCPU machine. A run that hits the limit, or exits without writing its result, is
+  recorded as stalled or failed, and the soak goes on with the next seed. Three such runs in
+  a row stop the soak.
+- **Stop rule.** A run that reports a duplicate commit stops the soak, as in section 4. The
+  database is kept for debugging, the seed is recorded, and the defect is fixed at its root
+  before any number is published.
+- **Load.** The load gate runs once, before the first run. The 1-minute load average is
+  recorded at the start of every run.
+- **Reported.** The number of runs, trials and SIGKILLs; duplicate commits; commits without
+  a dispatched key; tasks DONE, and tasks not DONE by status; failed trials (a worker A that
+  never printed `ready`, or a worker B that did not finish within its limit); worker B
+  exits other than 0; runs that hit the limit or failed; reconcile resolutions; and the
+  p50 and maximum run duration. Totals are sums over all runs, and nothing is left out.
+- **Result files.** One CSV row per run, a summary JSON, and the full JSON of every run
+  compressed into one file.
+
 ## How to reproduce
 
 ```
