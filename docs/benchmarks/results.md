@@ -409,6 +409,7 @@ The CPU model differs from the v0.1.0 pass (Xeon Platinum 8168): the Droplet siz
 | --- | --- | --- |
 | drill | 2026-12-08T09:39:38+00:00 | 49c3066b759bea7eaa9619297d694002fbe0fd3a |
 | recovery | 2026-12-08T09:49:38+00:00 | 49c3066b759bea7eaa9619297d694002fbe0fd3a |
+| drill, managed PostgreSQL | 2026-12-08T11:07:11+00:00 | 49c3066b759bea7eaa9619297d694002fbe0fd3a |
 
 ### Crash drill (v0.2.0)
 
@@ -437,6 +438,24 @@ Milliseconds. (a) spawn to first append; (b) lease acquired to first append. p99
 | 1000 | 50 / 0 | 349.6631 | 358.894583 | 72.718127 | 77.582181 |
 
 Every figure is lower than in the v0.1.0 pass, for example (b) p50 15.361 against 21.522 ms at 10 events and 72.718 against 83.026 ms at 1,000. The two passes ran on different CPU models, so this table does not show whether the code or the host made the difference. The run took 4_653 s.
+
+### Crash drill with a managed PostgreSQL (v0.2.0)
+
+The same drill with both the event store and the drill's target tables in a DigitalOcean Managed PostgreSQL cluster (PostgreSQL 17.12, `db-s-1vcpu-1gb`: one node, 1 vCPU, 1 GB, region sfo2), reached over the VPC private network with TLS (`sslmode=require`), as in the [managed-PostgreSQL recovery row](#recovery-time-with-a-managed-postgresql-linux) of the v0.1.0 pass. The workers ran on the c-4. This departs from the protocol's "Database" rule on purpose. The result JSON is `results/linux-do-c4-v0.2.0/drill-managed-pg.json`.
+
+| Measure | Value |
+| --- | --- |
+| Trials | 200 |
+| Trials failed | 0 |
+| Workers already finished when killed | 0 |
+| Tasks DONE | 200 |
+| Tasks not DONE (by status) | {} |
+| Total commits | 600 |
+| Duplicate commits | 0 |
+| Commits without a dispatched key | 0 |
+| Reconcile resolutions in task logs | 127 |
+
+Every worker B exited with status 0. The seed is the same as in the local run, and so are the kill delays (p50 224.435 ms, p99 397.200 ms). There were fewer reconcile resolutions than locally (127 against 223). A likely reason, not measured here: every store operation costs about 40 ms more against the managed cluster, so worker A had dispatched fewer writes by the time it was killed. The result JSON does not record how far worker A got. The run took 976 s.
 
 ### Machine state (v0.2.0)
 
@@ -472,9 +491,25 @@ after:
  11:07:11 up  1:29,  1 user,  load average: 0.60, 0.95, 1.04
 ```
 
+Crash drill, managed PostgreSQL:
+
+```
+date_utc: 2026-12-08T11:07:11Z
+waits: 0 x 60s
+ 11:07:11 up  1:29,  1 user,  load average: 0.60, 0.95, 1.04
+%CPU COMMAND
+ 0.1 rcu_preempt
+ 0.1 fwupd
+ 0.1 systemd
+ 0.0 kworker/1:0-events
+ 0.0 kworker/3:0-events
+after:
+ 11:23:27 up  1:45,  1 user,  load average: 0.06, 0.17, 0.45
+```
+
 ### Method notes (v0.2.0)
 
-- Order: crash drill, then recovery, one Postgres cluster from `scripts/pgtest.sh` for both, stopped afterwards. Both started on the first load check (0 waits). Setup and the machine-state command are as in the [Linux pass](#method-notes-linux).
+- Order: crash drill, then recovery, on one Postgres cluster from `scripts/pgtest.sh`, which was stopped afterwards; then the crash drill against the managed cluster. All started on the first load check (0 waits). Setup and the machine-state command are as in the [Linux pass](#method-notes-linux).
 - The driver ran recovery with a 2-hour limit; it finished on its own.
 
 ## How to reproduce
