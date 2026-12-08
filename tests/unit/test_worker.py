@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import replace
+from typing import Any
 
 import jsonschema
 import pytest
@@ -8,7 +10,7 @@ import pytest
 from sluice.approvals.decide import decide
 from sluice.approvals.records import ApprovalRecord
 from sluice.core.codec import encode_event
-from sluice.core.effects import SetTimer
+from sluice.core.effects import ExecuteAction, RequestApproval, SetTimer
 from sluice.core.events import (
     ActionCommitted,
     ActionDispatched,
@@ -16,6 +18,8 @@ from sluice.core.events import (
     ActionRejected,
     ActionsPrepared,
     ActionStale,
+    ApprovalDecided,
+    Event,
     ModelFailed,
     ModelReplied,
     PrepareFailed,
@@ -37,11 +41,11 @@ from sluice.core.model import (
 from sluice.core.step import fold
 from sluice.models.base import ModelError
 from sluice.models.scripted import ScriptedModel
-from sluice.store.base import Lease
+from sluice.store.base import EXTERNAL_EPOCH, DuplicateEvent, Lease
 from sluice.store.memory import MemoryStore
 from sluice.tools import Absent, ReconcileResult, ToolDef
 from sluice.tools.mcp import _schema_validator
-from sluice.worker.pump import LEASE_MARGIN_MS, Worker
+from sluice.worker.pump import LEASE_MARGIN_MS, EventIdConflict, Worker
 from tests.unit.fakes import TASK, World, reply
 
 READ = ToolCall("c1", "search", {"query": "x"})
@@ -504,9 +508,15 @@ def test_nan_args_of_a_jsonschema_write_reaching_prepare_become_prepare_failed()
     world, target = number_world()
     nan_call = ToolCall("c1", "set_number", {"ref": "a", "n": float("nan")})
     # A reply already in the log (the memory store does not encode) reaches prepare.
-    world.store.append_external(
-        TASK, ModelReplied("r1", 1, f"{TASK}:1:0", "", (nan_call,), 1, 1), expected_version=1
+    lease = world.store.acquire_lease(TASK, "setup", now_ms=0, ttl_ms=1)
+    assert lease is not None
+    world.store.append(
+        TASK,
+        [ModelReplied("r1", 1, f"{TASK}:1:0", "", (nan_call,), 1, 1)],
+        expected_version=1,
+        epoch=lease.epoch,
     )
+    world.store.release_lease(lease)
     world.worker(ScriptedModel([reply("gave up")])).run(TASK)
     (failed,) = [e for e in world.events() if isinstance(e, PrepareFailed)]
     assert failed.reason.startswith("prepared actions could not be stored: ")
@@ -542,6 +552,181 @@ def test_a_write_outcome_that_cannot_be_stored_stays_unknown(
     assert unknown.reason.startswith("outcome could not be stored: ")
     assert not [e for e in world.events() if isinstance(e, ActionCommitted)]
     assert stored_events_encode(world)
+
+
+def test_a_decision_copied_onto_a_later_request_is_refused_at_execution(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = World()
+    again = ToolCall("c3", "set_field", {"ref": "a", "value": "1"})
+    model = ScriptedModel([reply(calls=[WRITE]), reply(calls=[again]), reply("done")])
+    executed: list[str] = []
+
+    def execute(action: Action, key: str) -> str:
+        # The target keeps its version, so the second proposal is byte-identical to the first.
+        executed.append(key)
+        return "set a"
+
+    monkeypatch.setattr(world.registry, "execute", execute)
+    worker = to_approval(world, model)
+    approve(world)
+    state = worker.run(TASK)
+    assert state.status is TaskStatus.AWAITING_APPROVAL
+    assert len(executed) == 1
+    (first,) = [e for e in world.events() if isinstance(e, ApprovalDecided)]
+    (open_request,) = [k for k, e in state.outstanding.items() if isinstance(e, RequestApproval)]
+    assert state.plan_hash == first.plan_hash
+    copy = replace(first, event_id="copied", request_id=open_request)
+    world.store.append_external(TASK, copy, expected_version=state.version)
+    state = worker.run(TASK)
+    assert len(executed) == 1, "the copied decision authorized a second write"
+    (refused,) = [e for e in world.events() if isinstance(e, ActionRejected)]
+    assert "answers request" in refused.reason
+    assert state.status is TaskStatus.NEEDS_ATTENTION
+
+
+def test_the_dispatch_marker_names_its_approval_and_index() -> None:
+    world = World()
+    model = ScriptedModel([reply(calls=[WRITE]), reply("written")])
+    worker = to_approval(world, model)
+    approve(world)
+    worker.run(TASK)
+    (decision,) = [e for e in world.events() if isinstance(e, ApprovalDecided)]
+    (marker,) = [e for e in world.events() if isinstance(e, ActionDispatched)]
+    assert (marker.approval_id, marker.index) == (decision.approval_id, 0)
+
+
+class DirectWriteStore(MemoryStore):
+    """Appends external events unchecked, like a write straight into the database."""
+
+    def append_external(self, task_id: str, event: Any, *, expected_version: int) -> int:
+        stored = self._write(task_id, [event], expected_version, EXTERNAL_EPOCH, fenced=False)
+        self._notify(task_id, stored)
+        return expected_version + 1
+
+
+def test_a_forged_absent_does_not_repeat_the_write(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = World(store=DirectWriteStore())
+    model = ScriptedModel([reply(calls=[WRITE]), reply("written"), reply("again")])
+    executed: list[str] = []
+
+    def execute(action: Action, key: str) -> str:
+        executed.append(key)
+        return "set a"
+
+    monkeypatch.setattr(world.registry, "execute", execute)
+    to_approval(world, model)
+    approve(world)
+    forged: list[str] = []
+
+    def forge(point: str, worker: Worker) -> None:
+        # After the target applied the write and before the worker records it.
+        if point != "after_execute" or forged:
+            return
+        state = fold(TASK, world.events(), world.cfg)
+        key = state.action_keys[0]
+        forged.append(key)
+        unknown = ActionOutcomeUnknown("forged-1", 1, key, "forged")
+        absent = ReconcileResolved("forged-2", 1, key, Outcome.ABSENT)
+        world.store.append_external(TASK, unknown, expected_version=state.version)
+        world.store.append_external(TASK, absent, expected_version=state.version + 1)
+
+    state = world.worker(model, worker_id="w2", hook=forge).run(TASK)
+    assert forged, "the forged events were never appended"
+    assert executed == forged, "a forged ABSENT re-ran the write"
+    (refused,) = [e for e in world.events() if isinstance(e, ActionRejected)]
+    assert refused.reason.startswith("approval invalid: already used")
+    assert state.status is TaskStatus.NEEDS_ATTENTION
+
+
+def test_a_squatted_event_id_stops_the_run_instead_of_repeating_the_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = World()
+    model = ScriptedModel([reply(calls=[WRITE]), reply("written")])
+    executed: list[str] = []
+
+    def execute(action: Action, key: str) -> str:
+        executed.append(key)
+        return "set a"
+
+    monkeypatch.setattr(world.registry, "execute", execute)
+    to_approval(world, model)
+    approve(world)
+    state = fold(TASK, world.events(), world.cfg)
+    (eid,) = [k for k, e in state.outstanding.items() if isinstance(e, ExecuteAction)]
+    epoch = 2  # the first run held epoch 1, so the next lease is epoch 2
+    marker_id, commit_id = (
+        f"{eid}/{kind}/{epoch}" for kind in ("ActionDispatched", "ActionCommitted")
+    )
+    for n, event_id in enumerate((marker_id, commit_id)):
+        squat = ApprovalDecided(event_id, 1, "x", "no-such-request", Decision.REJECT, "s", "m", 2)
+        world.store.append_external(TASK, squat, expected_version=state.version + n)
+    conflict: EventIdConflict | None = None
+    try:
+        world.worker(model, worker_id="w2").run(TASK, max_effects=20)
+    except EventIdConflict as exc:
+        conflict = exc
+    assert executed == [], f"the worker wrote {len(executed)} times under one approval"
+    assert conflict is not None
+    assert conflict.event_id == marker_id
+    assert world.store.lease(TASK) is None
+
+
+class AckLostStore(MemoryStore):
+    """Stores one tool result, then reports its id as a duplicate.
+
+    That is what a client sees when it retries after a lost acknowledgement; the stored copy
+    carries an earlier timestamp than the retry.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.lost = 0
+
+    def append(
+        self, task_id: str, events: Sequence[Event], *, expected_version: int, epoch: int
+    ) -> int:
+        if self.lost or not any(isinstance(e, ToolReturned) for e in events):
+            return super().append(task_id, events, expected_version=expected_version, epoch=epoch)
+        self.lost += 1
+        earlier = [replace(e, at=e.at - 1) for e in events]
+        super().append(task_id, earlier, expected_version=expected_version, epoch=epoch)
+        raise DuplicateEvent(events[0].event_id)
+
+
+class EarlierMarkerStore(MemoryStore):
+    """Stores a dispatch marker 2 s earlier than asked, then reports its id as a duplicate."""
+
+    def append(
+        self, task_id: str, events: Sequence[Event], *, expected_version: int, epoch: int
+    ) -> int:
+        if not any(isinstance(e, ActionDispatched) for e in events):
+            return super().append(task_id, events, expected_version=expected_version, epoch=epoch)
+        earlier = [replace(e, at=e.at - 2_000) for e in events]
+        super().append(task_id, earlier, expected_version=expected_version, epoch=epoch)
+        raise DuplicateEvent(events[0].event_id)
+
+
+def test_the_call_is_timed_from_the_marker_in_the_log() -> None:
+    world = World(store=EarlierMarkerStore())
+    world.clock.now = 10_000
+    model = ScriptedModel([reply(calls=[WRITE]), reply("written")])
+    to_approval(world, model)
+    approve(world)
+    state = world.worker(model, worker_id="w2").run(TASK)
+    (marker,) = [e for e in world.events() if isinstance(e, ActionDispatched)]
+    assert world.clock.now - marker.at > LEASE_MARGIN_MS
+    assert world.target.commits == [], "the call started after its window, timed from the log"
+    assert state.action_states == (ActionState.DISPATCHED,)
+
+
+def test_a_duplicate_of_the_workers_own_event_is_accepted() -> None:
+    store = AckLostStore()
+    world = World(store=store)
+    state = world.worker(ScriptedModel([reply(calls=[READ]), reply("all done")])).run(TASK)
+    assert store.lost == 1
+    assert state.status is TaskStatus.DONE
 
 
 def test_marker_written_after_the_approval_expired_skips_the_call() -> None:

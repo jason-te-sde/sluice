@@ -93,9 +93,16 @@ class ApprovalDecided(_Head):
 
 @dataclass(frozen=True, slots=True)
 class ActionDispatched(_Head):
-    """Durable marker written before an external write call."""
+    """Durable marker written before an external write call.
+
+    ``approval_id`` and ``index`` name the grant the call uses: the approval and the
+    position of the action in its plan. Markers written before they were recorded decode
+    with ``""`` and ``-1``.
+    """
 
     key: str
+    approval_id: str = ""
+    index: int = -1
 
 
 @dataclass(frozen=True, slots=True)

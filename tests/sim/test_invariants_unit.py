@@ -47,7 +47,7 @@ def stored(*entries: tuple[int, Event]) -> list[StoredEvent]:
 
 
 def execute(key: str, index: int, action: Action, approval_id: str = "apr-1") -> ExecuteAction:
-    return ExecuteAction(f"{TASK}:{index}:0", key, index, action, HASH, approval_id)
+    return ExecuteAction(f"{TASK}:{index}:0", key, index, action, HASH, approval_id, REQ)
 
 
 @dataclass

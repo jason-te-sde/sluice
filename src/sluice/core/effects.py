@@ -50,6 +50,8 @@ class ExecuteAction(_Head):
 
     ``plan_hash`` is the hash of the approved plan, which is the approver's edited plan
     when the decision modified it, not necessarily the hash the decision answered.
+    ``request_id`` is the request that the decision the kernel accepted answered; the
+    worker requires the approval record to name the same request.
     """
 
     key: str
@@ -57,6 +59,7 @@ class ExecuteAction(_Head):
     action: Action
     plan_hash: str
     approval_id: str
+    request_id: str
 
 
 @dataclass(frozen=True, slots=True)

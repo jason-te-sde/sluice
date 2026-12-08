@@ -10,6 +10,7 @@ from opentelemetry.trace import Span
 from sluice.core.effects import ExecuteAction
 from sluice.core.model import ActionState
 from sluice.core.state import TaskState
+from sluice.testkit.flaws.unchecked import ReuseBlindWorker
 from sluice.testkit.sim import Components
 from sluice.worker.pump import Worker
 
@@ -25,7 +26,20 @@ class ResendingWorker(Worker):
         return super()._execute(effect, state, span)
 
 
+class UncheckedResendingWorker(ResendingWorker, ReuseBlindWorker):
+    """Resending worker that also skips the reuse check."""
+
+
 def components() -> Components:
-    """Return the real components with the resending worker."""
+    """Return the resending worker without its reuse check.
+
+    With the check, the resend is refused as a grant already used (see ``defended``).
+    """
+    worker_cls: type[Any] = UncheckedResendingWorker
+    return Components(worker_cls=worker_cls)
+
+
+def defended() -> Components:
+    """Return the resending worker with its reuse check."""
     worker_cls: type[Any] = ResendingWorker
     return Components(worker_cls=worker_cls)

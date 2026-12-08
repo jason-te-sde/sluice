@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any
 
 from sluice.core.config import KernelConfig
 from sluice.core.effects import Effect, RequestApproval
 from sluice.core.events import ApprovalDecided, Event
 from sluice.core.state import TaskState
 from sluice.core.step import step as real_step
+from sluice.testkit.flaws.unchecked import GrantBlindWorker
 from sluice.testkit.sim import Components, fold_with
 
 
@@ -26,5 +28,15 @@ def step(state: TaskState, event: Event, cfg: KernelConfig) -> tuple[TaskState, 
 
 
 def components() -> Components:
-    """Return the real components with the request check removed from the kernel."""
+    """Return the request-blind kernel with a worker that skips its grant checks too.
+
+    The real worker refuses a record that answered another request, and a grant that
+    already ran, so it stops this kernel on its own (see ``defended``).
+    """
+    worker_cls: type[Any] = GrantBlindWorker
+    return Components(fold_fn=fold_with(step), step_fn=step, worker_cls=worker_cls)
+
+
+def defended() -> Components:
+    """Return the request-blind kernel with the real worker."""
     return Components(fold_fn=fold_with(step), step_fn=step)

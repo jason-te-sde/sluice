@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import replace
 from typing import Any, assert_never
 
 from opentelemetry.trace import Span, Tracer
@@ -52,6 +53,7 @@ from sluice.store.base import (
     Lease,
     LeaseLost,
     StaleEpoch,
+    StoredEvent,
     VersionConflict,
 )
 from sluice.tools import (
@@ -116,6 +118,25 @@ def _storable(cls: type[Any], fields: dict[str, Any]) -> tuple[type[Any], dict[s
             }
         case _:
             raise ValueError(f"{cls.__name__} cannot be stored: {problem}")
+
+
+class EventIdConflict(Exception):  # noqa: N818
+    """The log holds another event under an id the worker derived for one of its own.
+
+    Worker event ids are predictable, so an event appended from outside under such an id
+    must not be taken for the worker's own write. The run stops, its lease is released,
+    and the host decides what happens to the task.
+    """
+
+    def __init__(self, task_id: str, event_id: str, found: str) -> None:
+        """Record the task, the contested id and what holds it."""
+        super().__init__(
+            f"task {task_id}: event id {event_id!r} is held by {found}, not by the event "
+            "this worker appended; the run stopped"
+        )
+        self.task_id = task_id
+        self.event_id = event_id
+        self.found = found
 
 
 class Worker:
@@ -191,6 +212,7 @@ class Worker:
         self._hook = hook
         self._fold = fold_fn
         self._lease: Lease | None = None
+        self._history: list[StoredEvent] = []
         self.last_state: TaskState = TaskState.initial("")
 
     def run(self, task_id: str, *, max_effects: int = 10_000) -> TaskState:
@@ -240,7 +262,8 @@ class Worker:
         return self._lease
 
     def _refold(self, task_id: str) -> TaskState:
-        events = [se.event for se in self._store.read(task_id)]
+        self._history = self._store.read(task_id)
+        events = [se.event for se in self._history]
         self.last_state = self._fold(task_id, events, self._cfg)
         return self.last_state
 
@@ -271,7 +294,11 @@ class Worker:
         A result that would not survive the event codec is replaced by the matching
         error result first (see ``_storable``). On a version conflict the log is re-folded.
         If the effect is gone, or `retry` is off, give up; otherwise the same result is
-        appended at the new version.
+        appended at the new version. An id that is already taken counts as appended only
+        when it holds this worker's own event (see ``_confirm_own``).
+
+        Raises:
+            EventIdConflict: The id is taken by another event.
         """
         cls, fields = _storable(cls, fields)
         epoch = self._held().epoch
@@ -286,7 +313,9 @@ class Worker:
                     state.task_id, [event], expected_version=current.version, epoch=epoch
                 )
             except DuplicateEvent:
-                pass
+                # The copy in the log is the one later steps must use (a marker's `at`
+                # times the call), so it replaces the event built here.
+                event = self._confirm_own(state.task_id, event, epoch)
             except VersionConflict:
                 current = self._refold(state.task_id)
                 if eid not in current.outstanding or not retry:
@@ -296,6 +325,29 @@ class Worker:
             self._fire("after_append")
             return event
         return None
+
+    def _confirm_own(self, task_id: str, event: Event, epoch: int) -> Event:
+        """Accept a taken id only when the stored event is this worker's own, and return it.
+
+        It is when it was appended at this lease's epoch and equals ``event`` apart from
+        ``at``: a worker that emits a result again builds a new timestamp for it. An event
+        appended from outside carries epoch -1, so it can never pass.
+
+        Returns:
+            The stored event, whose ``at`` is the one the log holds.
+
+        Raises:
+            EventIdConflict: Another event holds the id.
+        """
+        stored = next(
+            (se for se in self._store.read(task_id) if se.event.event_id == event.event_id), None
+        )
+        if stored is None:
+            raise EventIdConflict(task_id, event.event_id, "no event the store would return")
+        if stored.epoch == epoch and replace(stored.event, at=event.at) == event:
+            return stored.event
+        found = f"a {type(stored.event).__name__} appended at epoch {stored.epoch}"
+        raise EventIdConflict(task_id, event.event_id, found)
 
     def _span_spec(self, state: TaskState, effect: Effect) -> tuple[str, dict[str, Attribute]]:
         attrs: dict[str, Attribute] = {
@@ -427,6 +479,9 @@ class Worker:
     def _execute(self, effect: ExecuteAction, state: TaskState, span: Span | None) -> bool:
         """Dispatch one approved write; return True when the run must stop."""
         eid = effect.effect_id
+        # The log `state` was folded from; the marker below is appended at its version, so
+        # nothing can land between this read and the marker.
+        history = self._history
         if (
             effect.index < len(state.action_states)
             and state.action_states[effect.index] is ActionState.DISPATCHED
@@ -440,13 +495,7 @@ class Worker:
                 reason="dispatched without a recorded outcome",
             )
             return False
-        reason = verify_execution(
-            registry=self._approvals,
-            cfg=self._cfg,
-            effect=effect,
-            now_ms=self._clock.now_ms(),
-            authorize=self._authorize,
-        )
+        reason = self._verify(effect, self._clock.now_ms(), history)
         if reason is not None:
             self._outcome(span, "rejected")
             self._emit(
@@ -458,11 +507,19 @@ class Worker:
             self._outcome(span, "lease_too_short")
             return True
         self._fire("before_dispatch")
-        marker = self._emit(state, eid, ActionDispatched, retry=False, key=effect.key)
+        marker = self._emit(
+            state,
+            eid,
+            ActionDispatched,
+            retry=False,
+            key=effect.key,
+            approval_id=effect.approval_id,
+            index=effect.index,
+        )
         if marker is None:
             return False
         self._fire("after_dispatch")
-        refusal = self._refuse_call(effect, marker.at)
+        refusal = self._refuse_call(effect, marker.at, history)
         if refusal is not None:
             # The action stays DISPATCHED: the next pass records it as unknown and
             # reconciles it, so a call that starts too late is never made at all.
@@ -488,7 +545,25 @@ class Worker:
         self._emit(self.last_state, eid, cls, key=effect.key, **fields)
         return False
 
-    def _refuse_call(self, effect: ExecuteAction, dispatched_at: int) -> str | None:
+    def _verify(
+        self, effect: ExecuteAction, now_ms: int, history: Sequence[StoredEvent]
+    ) -> str | None:
+        """Say why the approval does not cover ``effect`` at ``now_ms``, or None if it does.
+
+        ``history`` is the log as read before this call's dispatch marker.
+        """
+        return verify_execution(
+            registry=self._approvals,
+            cfg=self._cfg,
+            effect=effect,
+            now_ms=now_ms,
+            authorize=self._authorize,
+            history=history,
+        )
+
+    def _refuse_call(
+        self, effect: ExecuteAction, dispatched_at: int, history: Sequence[StoredEvent]
+    ) -> str | None:
         """Say why the call must not start after the marker written at ``dispatched_at``.
 
         First the approval is checked again as of the marker, since a pause before the
@@ -501,14 +576,7 @@ class Worker:
         Returns:
             The span outcome naming the refusal, or None when the call may start.
         """
-        reason = verify_execution(
-            registry=self._approvals,
-            cfg=self._cfg,
-            effect=effect,
-            now_ms=dispatched_at,
-            authorize=self._authorize,
-        )
-        if reason is not None:
+        if self._verify(effect, dispatched_at, history) is not None:
             return "approval_invalid_at_dispatch"
         now = self._clock.now_ms()
         if (

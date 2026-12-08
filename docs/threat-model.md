@@ -16,6 +16,7 @@ This is what sluice protects, from whom, and where the protection stops. The lim
 | --- | --- |
 | Human approver | Trusted to judge the card. Authorized per tool by a callback the product layer supplies. |
 | Operator | Trusted. Holds the key, the database and the target credentials. |
+| Host (the approval and cancel path) | Trusted to pass on a human's decision or a cancel. What it appends through `append_external` is still treated as untrusted input: the store admits only decisions and cancels, the kernel ignores a decision for any request but the open one, and the worker checks the decision's record and never takes an appended event for its own. |
 | Worker process | Trusted to run the code, but not trusted to stay alive or to stay the owner: it may crash, stall, or lose its lease and keep running. |
 | Model | Untrusted. It proposes. |
 | Tool output, MCP servers, retrieved documents | Untrusted data. |
@@ -29,6 +30,7 @@ This is what sluice protects, from whom, and where the protection stops. The lim
 4. **Worker to store.** Every append carries a fencing epoch. A replaced worker's append is refused.
 5. **Worker to target.** The only boundary the store cannot fence. The rules in the at-most-once section below make it safe against targets that ignore tokens, within a stated limit.
 6. **MCP servers.** The level of a remote tool (read or write) comes from local configuration. Annotations the server reports about itself are ignored, so a server cannot downgrade a write to a read.
+7. **Host to store.** `append_external` admits only `ApprovalDecided` and `Cancelled`. It refuses a field of the wrong type and an event that does not survive the codec (`check_external`), so an appended event can neither pose as a dispatch, an outcome or a reconcile result, nor break later folds of the log. Every other kind is written by a worker under its lease.
 
 ## Tool output is data, never instructions
 
@@ -56,7 +58,9 @@ What stays with the human: a card that is approved without being read. sluice sh
 
 A stored approval message, replayed later, must not authorize anything new. The checks, in order of importance:
 
-- The decision carries the `request_id` of the request it answers. The kernel ignores a decision for any request that is not the outstanding one. This is the primary guard. Without it, a replayed approval for an identical plan could authorize a second execution; the seeded simulator found this gap during development, and the history shows the failing-invariant commit ("test(sim): require each decision to answer its own request") followed by the fix ("fix(core): bind each approval decision to the request it answers"). In the current tree the `no_request_binding` flaw, which removes the check, is caught by R2 in the flaw suite.
+- The decision carries the `request_id` of the request it answers. The kernel ignores a decision for any request that is not the outstanding one. This is the primary guard. Without it, a replayed approval for an identical plan could authorize a second execution; the seeded simulator found this gap during development, and the history shows the failing-invariant commit ("test(sim): require each decision to answer its own request") followed by the fix ("fix(core): bind each approval decision to the request it answers"). In the current tree the `no_request_binding` flaw removes this check. The worker's grant checks below stop that kernel on their own, which a test shows, so the flaw removes them too, and R2 catches it.
+- The worker checks the decision's record. The kernel puts the request id of the decision it accepted on `ExecuteAction`, and the worker refuses a record that answered another request. A copy of an earlier decision whose `request_id` was rewritten to the open request does answer the open request, and the kernel accepts it when the plan is identical (the hash ignores call ids), so this is where such a copy stops. The simulator replays such copies (fault `rebound_replay`), and the `unchecked_grant` flaw, a worker without its grant checks, is caught by R2.
+- Each grant is used once. A grant is an approval and the index of an action in its plan. Before writing the dispatch marker, the worker checks the log it read: the action's key never committed, no marker shows the grant used under another key, and a key that was dispatched before was found absent afterwards by a reconcile that a worker wrote. Markers record the grant they use. An `Absent` appended from outside does not count, so it cannot reopen a write that may have happened.
 - The `plan_hash` HMAC ties the decision to the exact content, so a replay cannot authorize a different plan, and an edit by anyone without the key cannot produce a matching hash.
 - Expiry bounds the window in which an approval is usable at all, and it is checked at execution time by the wall clock. A decision after its own expiry is ignored.
 - Each approval record binds a specific action at a specific index, so an action cannot be swapped for another one with the same tool.
@@ -80,6 +84,7 @@ How it holds:
 - After the marker is appended, the worker first checks the approval again as of the marker's time, so a pause before the marker cannot carry an expired approval into the call. Its last step before the call is a clock-only check, with no I/O between it and the call: it calls the target only if at most 1_000 ms have passed since the marker and the lease still covers `execute_timeout_ms`. Otherwise it makes no call; the action stays dispatched and is reconciled. A call therefore starts within 1_000 ms of `dispatched_at`, whatever pause or slow approval lookup came between the marker and the call.
 - Only a reconcile result of `Absent` re-emits the write, and `Absent` is trusted only once `now > dispatched_at + execute_timeout_ms + 1_000`. With the adapter deadline below, a write that timed out has landed or died by then, so it cannot be repeated while it is still in flight.
 - A worker takes over only after the lease expires, so a stalled owner that resumes either still has enough lease for its whole call, by its own check, or does not call.
+- A worker's event ids are predictable (`<effect id>/<kind>/<epoch>`). When an append reports an id as taken, the worker reads what holds it and accepts it only as its own event: written at its own epoch and equal apart from the timestamp. Anything else stops the run with `EventIdConflict`, so an event appended under a worker's id cannot pass for its dispatch marker or its outcome.
 - The invariants checked by the simulator, R1 and R7, count commits per idempotency key and per intended action. The simulator pauses workers at hook points, both past the lease (with a takeover) and within it after the marker.
 
 The claim rests on two preconditions that sluice states but cannot check:
@@ -100,4 +105,8 @@ These are honest limits of v0.1.
 - **The Postgres store opens a connection per operation.** That is what drives the per-step cost and throughput in the [benchmark results](benchmarks/results.md); a pool is future work. It is a performance limit, not a safety one.
 - **The key has no rotation protocol** (above).
 - **Idempotency keys are not namespaced per deployment.** A key is derived from the task id, the proposal and the action's position only, so two deployments that reuse task ids against one target derive the same keys. Use task ids that are unique across deployments.
+- **An id clash stops the task.** Anyone who can append under a worker's next event id can stop the run (`EventIdConflict`), and the host then has to look at the task. This limits liveness, not safety: the worker neither skips its marker nor repeats a write.
+- **Direct writes to the store and a stolen lease are out of scope.** `check_external` guards the `append_external` path. A writer who inserts rows directly, or who holds a lease, can write a worker's kinds. The grant check still ignores an `Absent` written outside a lease epoch, but an event forged at a lease epoch cannot be told from a real one.
+- **The two grant checks overlap.** A replayed approval that already ran is refused by both. The request check alone refuses a live, unused record that answered another request; that case is covered by unit tests, not by the simulator.
+- **Markers written by 0.1.0 do not name their grant.** For them the check applies per key only: a second key for the same grant is not seen.
 - **A card that is approved unread** is a human failure sluice does not prevent.

@@ -31,6 +31,7 @@ from sluice.store.base import (
     TaskExists,
     TaskNotFound,
     VersionConflict,
+    check_external,
 )
 
 _RELEASED = ""
@@ -133,7 +134,8 @@ class PostgresStore:
         return expected_version + len(events)
 
     def append_external(self, task_id: str, event: Event, *, expected_version: int) -> int:
-        """Append one event with epoch -1 and no lease."""
+        """Append one event with epoch -1 and no lease. See ``check_external``."""
+        check_external(event)
         self._write(task_id, [event], expected_version, EXTERNAL_EPOCH, fenced=False)
         return expected_version + 1
 

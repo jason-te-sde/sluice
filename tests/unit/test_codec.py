@@ -98,3 +98,11 @@ def test_codec_round_trip(e: Event) -> None:
 def test_decode_unknown_kind_names_it() -> None:
     with pytest.raises(CodecError, match="Nope"):
         decode_event(b'{"kind":"Nope"}')
+
+
+def test_a_marker_written_before_it_named_its_approval_decodes() -> None:
+    old = b'{"at":1,"event_id":"m","key":"k","kind":"ActionDispatched"}'
+    marker = decode_event(old)
+    assert marker == ActionDispatched("m", 1, "k")
+    assert isinstance(marker, ActionDispatched)
+    assert (marker.approval_id, marker.index) == ("", -1)

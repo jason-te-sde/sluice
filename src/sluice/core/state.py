@@ -28,6 +28,8 @@ class TaskState:
         plan: Prepared write actions awaiting approval or execution.
         plan_hash: Binding hash of the current plan.
         approval_id: Identifier of the current approval.
+        approval_request_id: Effect id of the approval request that the accepted decision
+            answered; set and cleared with ``approval_id``.
         approval_expires_at: Expiry of the current approval in epoch milliseconds.
         action_states: Per-action lifecycle states, aligned with plan.
         action_keys: Idempotency key per action, aligned with plan; assigned once per proposal.
@@ -52,6 +54,7 @@ class TaskState:
     plan: tuple[Action, ...] = ()
     plan_hash: str | None = None
     approval_id: str | None = None
+    approval_request_id: str | None = None
     approval_expires_at: int | None = None
     action_states: tuple[ActionState, ...] = ()
     action_keys: tuple[str, ...] = ()
