@@ -102,6 +102,7 @@ On Linux, a DigitalOcean c-4 Droplet (4 dedicated vCPUs), at v0.2.0:
 | Crash drill, store and target in a DigitalOcean Managed PostgreSQL 17.12 over TLS | 200 of 200 tasks DONE, 600 commits, 0 duplicate commits, 127 reconcile resolutions |
 | Recovery, lease acquired to first append, local Postgres 17.12, 50 trials per size | p50 15.4 ms at 10 events, 20.2 ms at 100, 72.7 ms at 1,000 |
 | Recovery, same measure, against the managed PostgreSQL | p50 98.4 ms at 10 events, 100.3 ms at 100, 167.0 ms at 1,000; 150 of 150 trials completed |
+| Crash-drill soak: the same drill back to back on one c-4, planned for 72 h, cut short at 18.6 h by a cloud-account lock | 108 runs, 21,600 SIGKILLs, 21,600 tasks DONE, 64,800 commits, 0 duplicate commits, 0 failed trials |
 
 At v0.1.0, on another c-4 (a different CPU model):
 
