@@ -142,6 +142,24 @@ before the first soak run.
 - **Result files.** One CSV row per run, a summary JSON, and the full JSON of every run
   compressed into one file.
 
+## 6. Same-machine version comparison
+
+Whether a release changed recovery time, per-step overhead or throughput, with the machine
+held fixed. Added after the v0.2.0 pass, which ran on a different CPU model from the v0.1.0
+pass, and committed before the first comparison run.
+
+- **Versions.** v0.1.0 (`995a046`) and v0.2.0 (`49c3066`), each in its own checkout on one
+  machine. The benchmark code and `scripts/pgtest.sh` are the same in both.
+- **Blocks.** Three blocks, in the order v0.1.0, v0.2.0, v0.1.0. Each block starts a fresh
+  cluster from `scripts/pgtest.sh`, runs sections 2, 3 and 1 in that order, and stops the
+  cluster, which deletes its data. The second v0.1.0 block shows how far the machine drifts
+  between blocks.
+- **Load.** The load gate runs before every benchmark, and machine state is recorded as for
+  any benchmark.
+- **Reported.** Every figure of every block as measured. The v0.2.0 figure is set against
+  both v0.1.0 figures. A difference no larger than the gap between the two v0.1.0 blocks is
+  reported as no measurable change, not as a speed-up or a slowdown.
+
 ## How to reproduce
 
 ```

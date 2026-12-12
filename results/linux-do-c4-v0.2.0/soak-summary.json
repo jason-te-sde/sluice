@@ -1,0 +1,37 @@
+{
+  "environment": [
+    {
+      "cpu_count": 4,
+      "git_sha": "49c3066b759bea7eaa9619297d694002fbe0fd3a",
+      "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.39",
+      "postgres": "17.12 (Ubuntu 17.12-1.pgdg24.04+1)",
+      "python": "3.12.14"
+    }
+  ],
+  "failed_or_nonzero_trials": [],
+  "first_run_started_utc": "2026-12-08T14:35:26Z",
+  "last_run_started_utc": "2026-12-09T09:00:54Z",
+  "load1_max": 1.0908203125,
+  "run_elapsed_s": {
+    "max": 675,
+    "min": 576,
+    "p50": 619
+  },
+  "runs": 108,
+  "runs_by_result": {
+    "clean": 108
+  },
+  "tasks_not_done": {},
+  "totals": {
+    "commits_total": 64800,
+    "commits_without_dispatch": 0,
+    "duplicate_commits": 0,
+    "kills_after_task_finished": 0,
+    "reconcile_resolutions": 23753,
+    "tasks_done": 21600,
+    "trials": 21600,
+    "trials_failed": 0,
+    "worker_b_nonzero_exits": 0
+  },
+  "wall_time_s_sum_of_runs": 66942
+}

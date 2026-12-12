@@ -411,6 +411,7 @@ The CPU model differs from the v0.1.0 pass (Xeon Platinum 8168): the Droplet siz
 | recovery | 2026-12-08T09:49:38+00:00 | 49c3066b759bea7eaa9619297d694002fbe0fd3a |
 | drill, managed PostgreSQL | 2026-12-08T11:07:11+00:00 | 49c3066b759bea7eaa9619297d694002fbe0fd3a |
 | recovery, managed PostgreSQL | 2026-12-08T11:23:27+00:00 | 49c3066b759bea7eaa9619297d694002fbe0fd3a |
+| crash-drill soak, 108 runs (interrupted) | 2026-12-08T14:35:26Z | 49c3066b759bea7eaa9619297d694002fbe0fd3a |
 
 ### Crash drill (v0.2.0)
 
@@ -469,6 +470,32 @@ The same cluster and connection as the drill above. Milliseconds, as in the loca
 | 1000 | 50 / 0 | 568.92203 | 841.429402 | 166.97772 | 260.844367 |
 
 Against the local cluster on the same Droplet, (b) p50 is higher by 83.033 ms at 10 events, 80.022 ms at 100 and 94.260 ms at 1,000. Unlike the local table, (b) p50 is a little higher than in the v0.1.0 managed run (98.394 against 86.404 ms at 10 events, 166.978 against 160.832 ms at 1,000); that run used another cluster of the same size. The run took 11_519 s, most of it building the 1,000-event logs before their trials.
+
+### Crash-drill soak (v0.2.0, interrupted)
+
+Section 5 of the protocol on the same Droplet and local cluster, started right after the managed-PostgreSQL recovery. It was planned for 72 hours. After 18.6 hours the cloud account was locked by the provider and the Droplet was powered off, so the soak stopped there. The stop rule never fired. The 108 runs completed before the lock are reported in full below. The result files are `results/linux-do-c4-v0.2.0/soak-runs.csv` (one row per run), `soak-summary.json` (the totals) and `soak-runs.jsonl.gz` (every run's full JSON).
+
+| Measure | Value |
+| --- | --- |
+| Runs (seeds 1 to 108) | 108, all clean |
+| Trials (SIGKILLs) | 21600 |
+| Trials failed | 0 |
+| Workers already finished when killed | 0 |
+| Tasks DONE | 21600 |
+| Tasks not DONE (by status) | {} |
+| Total commits | 64800 |
+| Duplicate commits | 0 |
+| Commits without a dispatched key | 0 |
+| Worker B exits other than 0 | 0 |
+| Runs that hit the limit or failed | 0 |
+| Reconcile resolutions in task logs | 23753 |
+| Run duration p50 / max (s) | 619 / 675 |
+
+- Span: seed 1 started 2026-12-08T14:35:26Z; seed 108 started 2026-12-09T09:00:54Z and took 617 s. The span is 18 h 35 min, and the sum of the run durations is 66_942 s.
+- Seed 109 started at 09:11:11Z and was still running when the Droplet was powered off. Its log is empty and it has no result, so it is not counted.
+- All 21_600 task ids are distinct. Every run used the section 4 parameters (200 trials, 50 to 400 ms kill window, fault rates 0.1 and 0.05, lease 1_500 ms, `execute_timeout_ms` 200). The kill delay over all trials was p50 223.670 ms, minimum 50.011 ms and maximum 399.969 ms.
+- The 1-minute load at the start of a run was at most 1.091.
+- After the lock, the Droplet was powered on once for about four minutes, the soak directory was copied off it, and the Droplet was destroyed. Nothing else was run.
 
 ### Machine state (v0.2.0)
 
@@ -540,6 +567,8 @@ after:
 
 - Order: crash drill, then recovery, on one Postgres cluster from `scripts/pgtest.sh`, which was stopped afterwards; then the crash drill and recovery against the managed cluster, which was deleted afterwards. All started on the first load check (0 waits). Setup and the machine-state command are as in the [Linux pass](#method-notes-linux).
 - The driver ran the local recovery with a 2-hour limit and the managed one with a 10-hour limit; both finished on their own.
+- Deviations in the soak: it was cut short by the account lock, at 18.6 of the planned 72 hours. Also, the load gate that section 5 calls for before the first run was not run, and there is no machine-state block for the soak: the driver started the soak script directly after the managed recovery. The managed recovery's closing state block, taken at the same moment, shows a 1-minute load of 0.40, and seed 1 recorded 0.398 at its start, both well under the gate's 2.0.
+- Section 6 of the protocol, a same-machine comparison of v0.1.0 and v0.2.0, was started on a second c-4 on 2026-12-09 at 09:06Z. The same account lock stopped it during its first block. That Droplet was destroyed without being powered on again, so the comparison produced no figures. Whether the code or the host lowered recovery at v0.2.0 is still open.
 
 ## How to reproduce
 
