@@ -439,7 +439,7 @@ Milliseconds. (a) spawn to first append; (b) lease acquired to first append. p99
 | 100 | 50 / 0 | 283.193681 | 297.669686 | 20.248634 | 25.228108 |
 | 1000 | 50 / 0 | 349.6631 | 358.894583 | 72.718127 | 77.582181 |
 
-Every figure is lower than in the v0.1.0 pass, for example (b) p50 15.361 against 21.522 ms at 10 events and 72.718 against 83.026 ms at 1,000. The two passes ran on different CPU models, so this table does not show whether the code or the host made the difference. The run took 4_653 s.
+Every figure is lower than in the v0.1.0 pass, for example (b) p50 15.361 against 21.522 ms at 10 events and 72.718 against 83.026 ms at 1,000. The two passes ran on different CPU models, so this table does not show whether the code or the host made the difference. The [same-machine pass](#same-machine-v010-against-v020-digitalocean-c-4) shows it was the host. The run took 4_653 s.
 
 ### Crash drill with a managed PostgreSQL (v0.2.0)
 
@@ -568,7 +568,305 @@ after:
 - Order: crash drill, then recovery, on one Postgres cluster from `scripts/pgtest.sh`, which was stopped afterwards; then the crash drill and recovery against the managed cluster, which was deleted afterwards. All started on the first load check (0 waits). Setup and the machine-state command are as in the [Linux pass](#method-notes-linux).
 - The driver ran the local recovery with a 2-hour limit and the managed one with a 10-hour limit; both finished on their own.
 - Deviations in the soak: it was cut short by the account lock, at 18.6 of the planned 72 hours. Also, the load gate that section 5 calls for before the first run was not run, and there is no machine-state block for the soak: the driver started the soak script directly after the managed recovery. The managed recovery's closing state block, taken at the same moment, shows a 1-minute load of 0.40, and seed 1 recorded 0.398 at its start, both well under the gate's 2.0.
-- Section 6 of the protocol, a same-machine comparison of v0.1.0 and v0.2.0, was started on a second c-4 on 2026-12-09 at 09:06Z. The same account lock stopped it during its first block. That Droplet was destroyed without being powered on again, so the comparison produced no figures. Whether the code or the host lowered recovery at v0.2.0 is still open.
+- Section 6 of the protocol, a same-machine comparison of v0.1.0 and v0.2.0, was started on a second c-4 on 2026-12-09 at 09:06Z. The same account lock stopped it during its first block. That Droplet was destroyed without being powered on again, so that attempt produced no figures. The comparison was run in full on 2026-12-16, in the [same-machine pass](#same-machine-v010-against-v020-digitalocean-c-4).
+
+## Same machine, v0.1.0 against v0.2.0 (DigitalOcean c-4)
+
+The fourth pass, on one new Droplet. First, section 6 of the protocol: three blocks, v0.1.0, v0.2.0 and v0.1.0 again. Then the full 72-hour crash-drill soak of section 5 at v0.2.0. The result files are in `results/linux-do-c4-same-machine/`, one folder per block plus the soak files.
+
+| Item | Value |
+| --- | --- |
+| machine | DigitalOcean CPU-Optimized Droplet `c-4`: 4 dedicated vCPUs, 8 GB, region sfo2 |
+| cpu | Intel Xeon Platinum 8168 @ 2.70GHz, KVM guest, 1 thread per core |
+| os | Ubuntu 24.04.5 LTS, kernel 6.8.0-149-generic |
+| python | 3.12.14 |
+| postgres | 17.12 (Ubuntu 17.12-1.pgdg24.04+1), from `scripts/pgtest.sh` on the same machine |
+| platform | Linux-6.8.0-149-generic-x86_64-with-glibc2.39 |
+| cpu_count | 4 |
+| git_sha | 995a0461997964afa518f3eeb0ec5b11a701fd97 (v0.1.0) and 49c3066b759bea7eaa9619297d694002fbe0fd3a (v0.2.0) |
+
+The CPU model is the same as in the v0.1.0 pass and differs from the v0.2.0 pass (Xeon Platinum 8280).
+
+| Benchmark | Started (UTC) | Commit |
+| --- | --- | --- |
+| block 1, step_overhead | 2026-12-16T09:04:25+00:00 | 995a0461997964afa518f3eeb0ec5b11a701fd97 |
+| block 1, throughput | 2026-12-16T09:05:39+00:00 | 995a0461997964afa518f3eeb0ec5b11a701fd97 |
+| block 1, recovery | 2026-12-16T09:08:41+00:00 | 995a0461997964afa518f3eeb0ec5b11a701fd97 |
+| block 2, step_overhead | 2026-12-16T10:30:18+00:00 | 49c3066b759bea7eaa9619297d694002fbe0fd3a |
+| block 2, throughput | 2026-12-16T10:31:31+00:00 | 49c3066b759bea7eaa9619297d694002fbe0fd3a |
+| block 2, recovery | 2026-12-16T10:34:32+00:00 | 49c3066b759bea7eaa9619297d694002fbe0fd3a |
+| block 3, step_overhead | 2026-12-16T11:58:31+00:00 | 995a0461997964afa518f3eeb0ec5b11a701fd97 |
+| block 3, throughput | 2026-12-16T11:59:44+00:00 | 995a0461997964afa518f3eeb0ec5b11a701fd97 |
+| block 3, recovery | 2026-12-16T12:02:45+00:00 | 995a0461997964afa518f3eeb0ec5b11a701fd97 |
+| crash-drill soak, 415 runs | 2026-12-16T13:24:06Z | 49c3066b759bea7eaa9619297d694002fbe0fd3a |
+
+### Version comparison
+
+Section 6 of the protocol. Each figure is set against both v0.1.0 blocks. The v0.1.0 gap is the difference between the two v0.1.0 blocks. A figure counts as changed only when v0.2.0 differs from both v0.1.0 blocks by more than that gap, in the same direction. Otherwise the verdict is no measurable change. "Higher" and "lower" refer to the figure itself: for steps/s higher is better, for every other figure lower is better.
+
+Per-step overhead, microseconds, 10_000 events per store:
+
+| Figure | v0.1.0, first | v0.2.0 | v0.1.0, second | v0.1.0 gap | v0.2.0 − first | v0.2.0 − second | Verdict |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Postgres 17 step p50 | 152.997 | 151.817 | 151.775 | 1.222 | -1.180 | +0.042 | no measurable change |
+| Postgres 17 step p99 | 508.036 | 473.572 | 501.499 | 6.537 | -34.464 | -27.927 | lower |
+| Postgres 17 append p50 | 6818.911 | 6804.372 | 6803.909 | 15.002 | -14.539 | +0.463 | no measurable change |
+| Postgres 17 append p99 | 10002.233 | 7939.005 | 7994.276 | 2007.957 | -2063.228 | -55.271 | no measurable change |
+| Postgres 17 step + append p50 | 6968.819 | 6946.044 | 6944.81 | 24.009 | -22.775 | +1.234 | no measurable change |
+| Postgres 17 step + append p99 | 10229.834 | 8154.149 | 8151.574 | 2078.260 | -2075.685 | +2.575 | no measurable change |
+| MemoryStore step p50 | 87.741 | 89.902 | 86.098 | 1.643 | +2.161 | +3.804 | higher |
+| MemoryStore step p99 | 179.944 | 177.545 | 190.034 | 10.090 | -2.399 | -12.489 | no measurable change |
+| MemoryStore append p50 | 139.487 | 140.682 | 140.72 | 1.233 | +1.195 | -0.038 | no measurable change |
+| MemoryStore append p99 | 308.02 | 303.331 | 300.361 | 7.659 | -4.689 | +2.970 | no measurable change |
+| MemoryStore step + append p50 | 227.207 | 229.698 | 227.133 | 0.074 | +2.491 | +2.565 | higher |
+| MemoryStore step + append p99 | 470.927 | 463.188 | 472.815 | 1.888 | -7.739 | -9.627 | lower |
+
+Throughput, one worker, Postgres, 60 s per task count. Steps/s is rounded to three decimals here; the JSON has full precision. Turn latency in ms:
+
+| Figure | v0.1.0, first | v0.2.0 | v0.1.0, second | v0.1.0 gap | v0.2.0 − first | v0.2.0 − second | Verdict |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 task, steps/s | 12.623 | 12.386 | 12.459 | 0.163 | -0.237 | -0.074 | no measurable change |
+| 1 task, turn p50 | 78.836991 | 81.340962 | 80.868833 | 2.032 | +2.504 | +0.472 | no measurable change |
+| 1 task, turn p99 | 124.92668 | 128.740722 | 125.97281 | 1.046 | +3.814 | +2.768 | higher |
+| 10 tasks, steps/s | 22.978 | 22.699 | 22.764 | 0.214 | -0.280 | -0.066 | no measurable change |
+| 10 tasks, turn p50 | 43.844945 | 44.129651 | 44.030649 | 0.186 | +0.285 | +0.099 | no measurable change |
+| 10 tasks, turn p99 | 53.970787 | 55.490061 | 54.823973 | 0.853 | +1.519 | +0.666 | no measurable change |
+| 100 tasks, steps/s | 27.863 | 27.796 | 27.829 | 0.034 | -0.067 | -0.033 | no measurable change |
+| 100 tasks, turn p50 | 35.796893 | 35.921172 | 35.899999 | 0.103 | +0.124 | +0.021 | no measurable change |
+| 100 tasks, turn p99 | 39.068504 | 39.423672 | 38.976208 | 0.092 | +0.355 | +0.447 | higher |
+
+Recovery time, milliseconds, 50 trials per size. (a) spawn to first append; (b) lease acquired to first append:
+
+| Figure | v0.1.0, first | v0.2.0 | v0.1.0, second | v0.1.0 gap | v0.2.0 − first | v0.2.0 − second | Verdict |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 10 events, (a) p50 | 299.722546 | 300.431743 | 300.851165 | 1.129 | +0.709 | -0.419 | no measurable change |
+| 10 events, (a) p99 | 340.130431 | 325.244124 | 330.762131 | 9.368 | -14.886 | -5.518 | no measurable change |
+| 10 events, (b) p50 | 19.880695 | 19.807248 | 19.711119 | 0.170 | -0.073 | +0.096 | no measurable change |
+| 10 events, (b) p99 | 24.723134 | 24.701834 | 24.726565 | 0.003 | -0.021 | -0.025 | lower |
+| 100 events, (a) p50 | 310.524206 | 308.746555 | 308.212888 | 2.311 | -1.778 | +0.534 | no measurable change |
+| 100 events, (a) p99 | 367.695244 | 331.237691 | 318.640525 | 49.055 | -36.458 | +12.597 | no measurable change |
+| 100 events, (b) p50 | 26.700865 | 27.025551 | 26.734099 | 0.033 | +0.325 | +0.291 | higher |
+| 100 events, (b) p99 | 31.743753 | 32.305784 | 30.937289 | 0.806 | +0.562 | +1.368 | no measurable change |
+| 1,000 events, (a) p50 | 373.758095 | 377.91148 | 376.235029 | 2.477 | +4.153 | +1.676 | no measurable change |
+| 1,000 events, (a) p99 | 402.339059 | 408.379093 | 385.875634 | 16.463 | +6.040 | +22.503 | no measurable change |
+| 1,000 events, (b) p50 | 78.809574 | 80.613486 | 79.063207 | 0.254 | +1.804 | +1.550 | higher |
+| 1,000 events, (b) p99 | 85.865088 | 86.645074 | 86.664801 | 0.800 | +0.780 | -0.020 | no measurable change |
+
+Run details. Throughput lists 1, 10 and 100 tasks in that order; recovery lists 10, 100 and 1,000 events:
+
+| Block | Throughput steps | Events in log / expected | Stopped by | Recovery trials done / failed |
+| --- | --- | --- | --- | --- |
+| v0.1.0, first | 758, 1379, 1672 | 759 / 759, 1389 / 1389, 1772 / 1772 | time, time, time | 50 / 0, 50 / 0, 50 / 0 |
+| v0.2.0 | 744, 1362, 1668 | 745 / 745, 1372 / 1372, 1768 / 1768 | time, time, time | 50 / 0, 50 / 0, 50 / 0 |
+| v0.1.0, second | 748, 1366, 1670 | 749 / 749, 1376 / 1376, 1770 / 1770 | time, time, time | 50 / 0, 50 / 0, 50 / 0 |
+
+Of 33 figures, 24 show no measurable change and 9 differ by more than the v0.1.0 gap:
+
+- Postgres 17 step p99: lower by 27.927 to 34.464 µs (6.2% of the v0.1.0 mean).
+- MemoryStore step p50: higher by 2.161 to 3.804 µs (3.4% of the v0.1.0 mean).
+- MemoryStore step + append p50: higher by 2.491 to 2.565 µs (1.1% of the v0.1.0 mean).
+- MemoryStore step + append p99: lower by 7.739 to 9.627 µs (1.8% of the v0.1.0 mean).
+- 1 task, turn p99: higher by 2.768 to 3.814 ms (2.6% of the v0.1.0 mean).
+- 100 tasks, turn p99: higher by 0.355 to 0.447 ms (1.0% of the v0.1.0 mean).
+- 10 events, (b) p99: lower by 0.021 to 0.025 ms (0.1% of the v0.1.0 mean).
+- 100 events, (b) p50: higher by 0.291 to 0.325 ms (1.2% of the v0.1.0 mean).
+- 1,000 events, (b) p50: higher by 1.550 to 1.804 ms (2.1% of the v0.1.0 mean).
+
+The nine differences point both ways. The largest is 6.2%, a p99, and the rest are 3.4% or less. A single pair of v0.1.0 blocks gives only a rough measure of drift, so across 33 figures a few small differences can cross it by chance. The rule was fixed before the run and is applied here as written. Throughput in steps/s and recovery (a) show no measurable change at any size. Recovery (b) p50 is 0.3 ms higher at 100 events and 1.6 to 1.8 ms higher at 1,000, about 1 to 2%.
+
+This answers the question the v0.2.0 pass left open. That pass measured recovery 10.8 to 28.6% lower than the v0.1.0 pass: (b) p50 15.361 against 21.522 ms at 10 events, 20.249 against 26.981 at 100, and 72.718 against 83.026 at 1,000. On one machine, v0.2.0's (b) p50 is level with v0.1.0's at 10 events (19.807 against 19.881 and 19.711 ms) and slightly higher at 100 and 1,000. So the drop came from the host, a Xeon 8280 against an 8168, not from the code. The v0.1.0 blocks here, on the same CPU model as the v0.1.0 pass, are close to that pass: (b) p50 26.701 and 26.734 against 26.981 ms at 100 events.
+
+### Crash-drill soak (v0.2.0, 72 hours)
+
+Section 5 of the protocol, on the same Droplet, started right after block 3 on a fresh cluster. This is the second attempt: the [first](#crash-drill-soak-v020-interrupted) was cut short at 18.6 hours by a cloud-account lock. This one ran to its 72-hour limit, and the stop rule never fired. The result files are `results/linux-do-c4-same-machine/soak-runs.csv` (one row per run), `soak-summary.json` (the totals) and `soak-runs.jsonl.gz` (every run's full JSON).
+
+| Measure | Value |
+| --- | --- |
+| Runs (seeds 1 to 415) | 415, all clean |
+| Trials (SIGKILLs) | 83000 |
+| Trials failed | 0 |
+| Workers already finished when killed | 0 |
+| Tasks DONE | 83000 |
+| Tasks not DONE (by status) | {} |
+| Total commits | 249000 |
+| Duplicate commits | 0 |
+| Commits without a dispatched key | 0 |
+| Worker B exits other than 0 | 0 |
+| Runs that hit the limit or failed | 0 |
+| Reconcile resolutions in task logs | 86446 |
+| Run duration p50 / max (s) | 624 / 671 |
+
+- Span: seed 1 started 2026-12-16T13:24:06Z. Seed 415 started 2026-12-19T13:03:20Z and took 611 s. The soak ended at 13:13:31Z with reason `time`. The script starts no new run with less than 15 minutes left, so the span is 71 h 49 min. The run durations sum to 258_549 s.
+- All 83_000 task ids are distinct. Every run used the section 4 parameters: 200 trials, a 50 to 400 ms kill window, fault rates 0.1 and 0.05, a 1_500 ms lease and `execute_timeout_ms` 200. Over all trials the kill delay was p50 224.550 ms, minimum 50.005 ms and maximum 399.998 ms.
+- The load gate ran before the soak and passed on the first check (0 waits). The 1-minute load at the start of a run was at most 1.135.
+
+### Machine state (same machine)
+
+Block 1 (v0.1.0), per-step overhead:
+
+```
+date_utc: 2026-12-16T09:04:24Z
+waits: 0 x 60s
+ 09:04:24 up 2 min,  1 user,  load average: 0.75, 0.32, 0.12
+%CPU COMMAND
+ 9.0 postgres
+ 4.9 systemd
+ 0.5 dbus-daemon
+ 0.3 sshd
+ 0.3 systemd-journal
+after:
+ 09:05:39 up 3 min,  1 user,  load average: 1.13, 0.54, 0.21
+```
+
+Block 1 (v0.1.0), throughput:
+
+```
+date_utc: 2026-12-16T09:05:39Z
+waits: 0 x 60s
+ 09:05:39 up 3 min,  1 user,  load average: 1.13, 0.54, 0.21
+%CPU COMMAND
+ 6.3 postgres
+ 3.1 systemd
+ 0.3 dbus-daemon
+ 0.1 systemd-journal
+ 0.1 migration/1
+after:
+ 09:08:40 up 6 min,  1 user,  load average: 1.39, 0.94, 0.43
+```
+
+Block 1 (v0.1.0), recovery:
+
+```
+date_utc: 2026-12-16T09:08:40Z
+waits: 0 x 60s
+ 09:08:40 up 6 min,  1 user,  load average: 1.39, 0.94, 0.43
+%CPU COMMAND
+ 6.0 postgres
+ 1.6 systemd
+ 0.1 dbus-daemon
+ 0.1 rcu_preempt
+ 0.1 systemd-journal
+after:
+ 10:30:16 up  1:28,  1 user,  load average: 0.58, 0.90, 1.01
+```
+
+Block 2 (v0.2.0), per-step overhead:
+
+```
+date_utc: 2026-12-16T10:30:17Z
+waits: 0 x 60s
+ 10:30:17 up  1:28,  1 user,  load average: 0.58, 0.90, 1.01
+%CPU COMMAND
+ 4.5 postgres
+ 1.1 fwupd
+ 0.1 rcu_preempt
+ 0.1 systemd
+ 0.0 kworker/2:2-cgroup_free
+after:
+ 10:31:31 up  1:29,  1 user,  load average: 0.99, 0.98, 1.03
+```
+
+Block 2 (v0.2.0), throughput:
+
+```
+date_utc: 2026-12-16T10:31:31Z
+waits: 0 x 60s
+ 10:31:31 up  1:29,  1 user,  load average: 0.99, 0.98, 1.03
+%CPU COMMAND
+ 6.4 postgres
+ 0.8 fwupd
+ 0.1 rcu_preempt
+ 0.1 systemd
+ 0.0 kworker/2:3-events
+after:
+ 10:34:32 up  1:32,  1 user,  load average: 1.42, 1.18, 1.10
+```
+
+Block 2 (v0.2.0), recovery:
+
+```
+date_utc: 2026-12-16T10:34:32Z
+waits: 0 x 60s
+ 10:34:32 up  1:32,  1 user,  load average: 1.42, 1.18, 1.10
+%CPU COMMAND
+ 6.0 postgres
+ 0.5 fwupd
+ 0.1 rcu_preempt
+ 0.1 systemd
+ 0.0 kworker/2:3-events
+after:
+ 11:58:29 up  2:56,  1 user,  load average: 0.84, 1.00, 1.06
+```
+
+Block 3 (v0.1.0), per-step overhead:
+
+```
+date_utc: 2026-12-16T11:58:31Z
+waits: 0 x 60s
+ 11:58:31 up  2:56,  1 user,  load average: 0.84, 1.00, 1.06
+%CPU COMMAND
+ 9.0 postgres
+ 0.1 rcu_preempt
+ 0.0 systemd
+ 0.0 fwupd
+ 0.0 kworker/1:1-events
+after:
+ 11:59:44 up  2:57,  1 user,  load average: 1.23, 1.10, 1.09
+```
+
+Block 3 (v0.1.0), throughput:
+
+```
+date_utc: 2026-12-16T11:59:44Z
+waits: 0 x 60s
+ 11:59:44 up  2:57,  1 user,  load average: 1.23, 1.10, 1.09
+%CPU COMMAND
+ 6.5 postgres
+ 0.1 rcu_preempt
+ 0.0 systemd
+ 0.0 fwupd
+ 0.0 kworker/1:1-events
+after:
+ 12:02:45 up  3:00,  1 user,  load average: 1.36, 1.18, 1.12
+```
+
+Block 3 (v0.1.0), recovery:
+
+```
+date_utc: 2026-12-16T12:02:45Z
+waits: 0 x 60s
+ 12:02:45 up  3:00,  1 user,  load average: 1.36, 1.18, 1.12
+%CPU COMMAND
+ 6.0 postgres
+ 0.1 rcu_preempt
+ 0.0 systemd
+ 0.0 fwupd
+ 0.0 kworker/1:1-events
+after:
+ 13:24:05 up  4:21,  1 user,  load average: 0.99, 1.07, 1.07
+```
+
+Crash-drill soak:
+
+```
+date_utc: 2026-12-16T13:24:05Z
+waits: 0 x 60s
+ 13:24:05 up  4:21,  1 user,  load average: 0.99, 1.07, 1.07
+%CPU COMMAND
+ 0.1 rcu_preempt
+ 0.0 systemd
+ 0.0 kworker/1:1-events
+ 0.0 fwupd
+ 0.0 kworker/3:2-events
+after:
+ 13:13:32 up 3 days,  4:11,  1 user,  load average: 0.61, 0.55, 0.55
+```
+### Method notes (same machine)
+
+- Setup: one Droplet with two checkouts, `995a046` (v0.1.0) and `49c3066` (v0.2.0), each with `uv sync --locked`. Before the first block, `diff -r` of `src/sluice/bench` and `cmp` of `scripts/pgtest.sh` found no difference between the two. `scripts/drill_soak.sh` is not in the v0.2.0 tag, so it was copied from `main` into the v0.2.0 checkout and checked by SHA-256. The rest of the setup and the machine-state command are as in the [Linux pass](#method-notes-linux).
+- Blocks: each started a fresh cluster from `scripts/pgtest.sh`, ran per-step overhead, throughput and recovery in that order, and stopped the cluster, which deletes its data. The load gate ran before every benchmark, and every benchmark started on the first check (0 waits).
+- The driver ran throughput with a 1-hour limit and recovery with a 2-hour limit; all finished on their own. Recovery took 4_896 s, 5_037 s and 4_880 s in blocks 1, 2 and 3.
+- The soak ran from the v0.2.0 checkout on its own throwaway cluster, which the script stopped at the end. After the soak the results were copied off once and the Droplet was destroyed.
 
 ## How to reproduce
 
