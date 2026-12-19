@@ -1,0 +1,57 @@
+{
+  "benchmark": "step_overhead",
+  "environment": {
+    "cpu_count": 4,
+    "git_sha": "995a0461997964afa518f3eeb0ec5b11a701fd97",
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.39",
+    "postgres": "17.12 (Ubuntu 17.12-1.pgdg24.04+1)",
+    "python": "3.12.14"
+  },
+  "parameters": {
+    "events": 10000,
+    "max_steps": 6000,
+    "max_tokens": 1000000000,
+    "timer": "time.perf_counter_ns",
+    "unit": "microseconds"
+  },
+  "results": {
+    "memory": {
+      "append_us": {
+        "n": 10000,
+        "p50": 140.72,
+        "p99": 300.361
+      },
+      "events": 10000,
+      "step_us": {
+        "n": 10000,
+        "p50": 86.098,
+        "p99": 190.034
+      },
+      "total_us": {
+        "n": 10000,
+        "p50": 227.133,
+        "p99": 472.815
+      }
+    },
+    "postgres": {
+      "append_us": {
+        "n": 10000,
+        "p50": 6803.909,
+        "p99": 7994.276
+      },
+      "events": 10000,
+      "step_us": {
+        "n": 10000,
+        "p50": 151.775,
+        "p99": 501.499
+      },
+      "total_us": {
+        "n": 10000,
+        "p50": 6944.81,
+        "p99": 8151.574
+      }
+    }
+  },
+  "seed": 0,
+  "started_at_utc": "2026-12-16T11:58:31+00:00"
+}

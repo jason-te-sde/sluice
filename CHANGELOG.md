@@ -6,6 +6,8 @@
 
 - Benchmarks: the crash drill and recovery re-run at v0.2.0 on a DigitalOcean c-4 Droplet, against local Postgres and against a managed PostgreSQL over TLS. Both drills: 200 kills, 0 duplicate commits. Recovery: 300 of 300 trials completed.
 - Benchmarks: a crash-drill soak at v0.2.0. It ran 108 drills back to back (21,600 kills) with 0 duplicate commits, then a cloud-account lock cut it short at 18.6 of the planned 72 hours.
+- Benchmarks: v0.1.0 and v0.2.0 compared on one c-4 Droplet (blocks v0.1.0, v0.2.0, v0.1.0). Throughput shows no measurable change. Recovery is level, or about 2% slower at v0.2.0, so the lower recovery times of the earlier v0.2.0 pass came from its host, not the code.
+- Benchmarks: the full 72-hour crash-drill soak at v0.2.0, on the same Droplet. 415 drills back to back, 83,000 kills, 0 duplicate commits, 0 failed trials.
 
 ## 0.2.0
 
