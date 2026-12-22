@@ -4,6 +4,47 @@ Measured with the method in [`protocol.md`](protocol.md). Every number below is 
 
 There are two passes. Sections 1 to 4 are the first pass, on an Apple M2. The [Linux pass](#linux-digitalocean-c-4) ran on a DigitalOcean c-4 Droplet at `995a046` (v0.1.0), after the worker fixes in the last method note, and adds a recovery row against a managed PostgreSQL, a 5,000-seed simulator soak and a live model contract test.
 
+## Summary
+
+One worker; the Postgres store opens a connection per operation. Full tables, method, machine state and deviations are in the sections below.
+
+On Linux, one DigitalOcean c-4 Droplet (4 dedicated vCPUs): v0.1.0 and v0.2.0 side by side, then a 72-hour soak at v0.2.0:
+
+| Measure | Result |
+| --- | --- |
+| Crash-drill soak: the drill back to back for 72 h, seeds 1 to 415 | 415 runs, 83,000 SIGKILLs, 83,000 tasks DONE, 249,000 commits, 0 duplicate commits, 0 failed trials |
+| Same-machine comparison: blocks v0.1.0, v0.2.0, v0.1.0, each running per-step overhead, throughput and recovery | Throughput: no measurable change. Recovery, lease acquired to first append: level at 10 events, p50 1 to 2% higher at 100 and 1,000. 24 of 33 figures show no measurable change; the other 9 moved both ways, by at most 6.2% |
+
+At v0.2.0, on another c-4 with a different CPU model (Xeon 8280 against 8168). The same-machine comparison above shows that its lower recovery times came from the host, not the code:
+
+| Measure | Result |
+| --- | --- |
+| Crash drill: 200 SIGKILLs at random moments, three-action plans, injected timeouts | 200 of 200 tasks DONE, 600 commits, 0 duplicate commits, 223 reconcile resolutions |
+| Crash drill, store and target in a DigitalOcean Managed PostgreSQL 17.12 over TLS | 200 of 200 tasks DONE, 600 commits, 0 duplicate commits, 127 reconcile resolutions |
+| Recovery, lease acquired to first append, local Postgres 17.12, 50 trials per size | p50 15.4 ms at 10 events, 20.2 ms at 100, 72.7 ms at 1,000 |
+| Recovery, same measure, against the managed PostgreSQL | p50 98.4 ms at 10 events, 100.3 ms at 100, 167.0 ms at 1,000; 150 of 150 trials completed |
+
+At v0.1.0, on a third c-4 (Xeon 8168, the CPU model of the first table):
+
+| Measure | Result |
+| --- | --- |
+| Crash drill: 200 SIGKILLs at random moments, three-action plans, injected timeouts | 200 of 200 tasks DONE, 600 commits, 0 duplicate commits, 205 reconcile resolutions |
+| Seeded simulator soak, R1 to R8 after every event | 5,000 seeds clean, plus the hook-point and step-budget sweeps |
+| Recovery, lease acquired to first append, local Postgres 17.12, 50 trials per size | p50 21.5 ms at 10 events, 27.0 ms at 100, 83.0 ms at 1,000 |
+| Recovery, same measure, worker on the c-4 and a DigitalOcean Managed PostgreSQL 17.12 over TLS | p50 86.4 ms at 10 events, 96.2 ms at 100, 160.8 ms at 1,000; 150 of 150 trials completed |
+| Live model contract test, OpenAI-compatible adapter | tool loop passed on DeepSeek V4 Flash via DigitalOcean serverless inference |
+
+On an Apple M2, 16 GB, local Postgres 17.10, first pass:
+
+| Measure | Result |
+| --- | --- |
+| Recovery, lease acquired to first append, 50 trials per size | p50 8.7 ms and p99 11.3 ms at 10 events; p50 11.6 ms and p99 14.3 ms at 100; p50 35.9 ms and p99 43.2 ms at 1,000 |
+| Per-step cost with Postgres, step plus append, 10,000 events | p50 2.9 ms, p99 5.4 ms (the kernel step alone: p50 51 µs). With the in-memory store: p50 106 µs, p99 229 µs |
+| Throughput, one worker, 60 s per run | 20 steps/s with 1 task, 45 with 10 tasks, 60 with 100 tasks |
+| Crash drill: 200 SIGKILLs at random moments, three-action plans, injected timeouts | 200 of 200 tasks DONE, 600 commits, 0 duplicate commits, 207 reconcile resolutions |
+
+The per-step and throughput figures are dominated by the connection opened for each store operation; a connection pool is future work.
+
 ## Environment
 
 | Item | Value |
